@@ -1,5 +1,23 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## MongoDB setup
+
+The ERP stores module data in MongoDB and requires an administrator sign-in.
+
+1. Rotate any MongoDB password that has been shared in chat or elsewhere. Create a MongoDB Atlas database user with `readWrite` access to `aspire_erp` and allow the application host in the Atlas network access list.
+2. Copy `.env.example` to `.env.local`. Keep `.env.local` on the server or development machine; it is ignored by Git.
+3. Set `MONGODB_URI` to the rotated Atlas connection URI, and set `MONGODB_DB=aspire_erp`.
+4. Set `ERP_ADMIN_EMAIL` and a unique `ERP_ADMIN_PASSWORD` of at least 12 characters. Generate a session signing secret of at least 32 characters with:
+
+   ```bash
+   node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+   ```
+
+   Put its output in `ERP_SESSION_SECRET`. Do not use a `NEXT_PUBLIC_` prefix for server secrets.
+5. Restart the application and sign in with the configured administrator credentials.
+
+The app migrates existing browser records to MongoDB when the matching database record does not exist. Once a database record exists, MongoDB is authoritative and its data replaces that browser's cached copy. Database reads and writes require a signed, HTTP-only administrator session.
+
 ## Getting Started
 
 First, run the development server:
