@@ -1,0 +1,400 @@
+"use client";
+
+import Image from "next/image";
+import { usePathname, useRouter } from "next/navigation";
+import { useState, type ReactNode } from "react";
+import { getCompanyLocationLabel, type CompanyLocation } from "@/constants/company-location";
+import { hasUserPermission, type PermissionModuleId } from "@/constants/module-permissions";
+import AccountsPage from "@/features/accounts/components/accounts-page";
+import DeliveryDetailsPage from "@/features/delivery-details/components/delivery-details-page";
+import IncomingFromIrPage from "@/features/incoming-from-ir/components/incoming-from-ir-page";
+import IncomingMaterialPage from "@/features/incoming-material/components/incoming-material-page";
+import MastersPage, { MastersWorkspace } from "@/features/masters/components/masters-page";
+import { PartOptionsMasterPage } from "@/features/masters/components/part-options-master-page";
+import PartsPage from "@/features/masters/components/parts-page";
+import ResourcesPage from "@/features/masters/components/resources-page";
+import WarehouseColumnsPage from "@/features/masters/components/warehouse-columns-page";
+import OutgoingCustomerHardwarePage from "@/features/outgoing-customer-hardware/components/outgoing-customer-hardware-page";
+import PeoplePage from "@/features/people/components/people-page";
+import ShipmentDetailsPage from "@/features/shipment-details/components/shipment-details-page";
+import AddUserForm from "@/components/forms/add-user-form";
+import UserAccessPage from "@/components/forms/user-access-page";
+import Dashboard from "@/components/dashboard/dashboard-page";
+import { useErpUser } from "@/components/layout/erp-data-provider";
+
+type ViewId =
+  | "dashboard"
+  | "masters"
+  | "users"
+  | "user-access"
+  | "departments"
+  | "designations"
+  | "office-locations"
+  | "resources"
+  | "customers"
+  | "parts"
+  | "part-numbers"
+  | "order-part-numbers"
+  | "asset-owners"
+  | "hardware-categories"
+  | "item-names"
+  | "inventory-categories"
+  | "warehouse-columns"
+  | "warehouse-locations"
+  | "incoming-part-statuses"
+  | "incoming-from-ir"
+  | "incoming-material"
+  | "outgoing-customer-hardware"
+  | "shipment-details"
+  | "delivery-details"
+  | "accounts"
+  | "people";
+
+type NavigationGroup = "dashboard" | "master" | "inword" | "outword" | "mis";
+type NavigationItem = { id: ViewId; label: string };
+
+const navigationGroups: { id: NavigationGroup; label: string }[] = [
+  { id: "dashboard", label: "Dashboard" },
+  { id: "master", label: "Master" },
+  { id: "inword", label: "Inword" },
+  { id: "outword", label: "Outword" },
+  { id: "mis", label: "MIS" },
+];
+
+const navigationItems: Record<NavigationGroup, NavigationItem[]> = {
+  dashboard: [{ id: "dashboard", label: "Overview" }],
+  master: [
+    { id: "masters", label: "All masters" },
+    { id: "users", label: "Add User" },
+    { id: "user-access", label: "User Access" },
+    { id: "departments", label: "Department" },
+    { id: "designations", label: "Designation" },
+    { id: "office-locations", label: "Office Location" },
+    { id: "customers", label: "Add Customer" },
+    { id: "parts", label: "Parts" },
+    { id: "part-numbers", label: "Part No." },
+    { id: "order-part-numbers", label: "Order Part No." },
+    { id: "asset-owners", label: "Asset Owner Name" },
+    { id: "hardware-categories", label: "Hardware Category" },
+    { id: "item-names", label: "Item Name" },
+    { id: "inventory-categories", label: "Inventory Category" },
+    { id: "warehouse-columns", label: "Warehouse Columns" },
+    { id: "incoming-part-statuses", label: "Incoming Part Status" },
+  ],
+  inword: [
+    { id: "incoming-from-ir", label: "Incoming from IR" },
+    { id: "incoming-material", label: "Incoming Material" },
+  ],
+  outword: [
+    { id: "outgoing-customer-hardware", label: "Outgoing customer hardware" },
+    { id: "shipment-details", label: "Shipment details" },
+    { id: "delivery-details", label: "Delivery details" },
+  ],
+  mis: [
+    { id: "accounts", label: "Accounts" },
+    { id: "people", label: "People" },
+  ],
+};
+
+const initialViewByPath: Record<string, ViewId> = {
+  "/dashboard": "dashboard",
+  "/masters": "masters",
+  "/users/new": "users",
+  "/super-admins/new": "users",
+  "/masters/departments": "departments",
+  "/masters/designations": "designations",
+  "/masters/office-locations": "office-locations",
+  "/masters/resources": "resources",
+  "/masters/customers": "customers",
+  "/masters/parts": "parts",
+  "/masters/part-numbers": "part-numbers",
+  "/masters/order-part-numbers": "order-part-numbers",
+  "/masters/asset-owners": "asset-owners",
+  "/masters/hardware-categories": "hardware-categories",
+  "/masters/item-names": "item-names",
+  "/masters/inventory-categories": "inventory-categories",
+  "/masters/warehouse-columns": "warehouse-columns",
+  "/masters/warehouse-locations": "warehouse-locations",
+  "/masters/incoming-part-statuses": "incoming-part-statuses",
+  "/incoming-from-ir": "incoming-from-ir",
+  "/incoming-material": "incoming-material",
+  "/outgoing-customer-hardware": "outgoing-customer-hardware",
+  "/shipment-details": "shipment-details",
+  "/delivery-details": "delivery-details",
+  "/accounts": "accounts",
+  "/people": "people",
+};
+
+function getGroupForView(view: ViewId): NavigationGroup {
+  if (view === "dashboard") return "dashboard";
+  if (view === "incoming-from-ir" || view === "incoming-material") return "inword";
+  if (view === "outgoing-customer-hardware" || view === "shipment-details" || view === "delivery-details") return "outword";
+  if (view === "accounts" || view === "people") return "mis";
+  return "master";
+}
+
+function getInitialView(pathname: string): ViewId {
+  return initialViewByPath[pathname] ?? "dashboard";
+}
+
+const masterModules: PermissionModuleId[] = ["customers", "suppliers", "master-items", "master-categories"];
+const viewPermissionModules: Partial<Record<ViewId, PermissionModuleId>> = {
+  dashboard: "dashboard",
+  departments: "departments",
+  designations: "designations",
+  "office-locations": "office-locations",
+  resources: "resources",
+  customers: "customers",
+  parts: "parts",
+  "part-numbers": "parts",
+  "order-part-numbers": "parts",
+  "asset-owners": "asset-owners",
+  "hardware-categories": "hardware-categories",
+  "item-names": "item-names",
+  "inventory-categories": "inventory-categories",
+  "warehouse-columns": "warehouse-columns",
+  "incoming-part-statuses": "incoming-part-statuses",
+  "incoming-from-ir": "incoming-from-ir",
+  "incoming-material": "incoming-material",
+  "outgoing-customer-hardware": "outgoing-customer-hardware",
+  "shipment-details": "shipment-details",
+  "delivery-details": "delivery-details",
+  accounts: "accounts",
+  people: "people",
+};
+
+function canViewView(view: ViewId, user: ReturnType<typeof useErpUser>) {
+  if (!user) return false;
+  if (view === "users" || view === "user-access") return user.role === "Super Admin";
+  if (view === "warehouse-locations") return user.role === "Super Admin";
+  if (view === "masters") {
+    return masterModules.some((moduleId) => hasUserPermission(user.role, user.permissions, moduleId, "view"));
+  }
+  const moduleId = viewPermissionModules[view];
+  return moduleId ? hasUserPermission(user.role, user.permissions, moduleId, "view") : false;
+}
+
+function getInitials(name: string) {
+  return name
+    .split(/[\s._@-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join("") || "U";
+}
+
+export default function DashboardWorkspace({
+  userEmail,
+  initialLocation,
+  children,
+}: {
+  userEmail: string;
+  initialLocation: CompanyLocation;
+  children: ReactNode;
+}) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const user = useErpUser();
+  const [selection, setSelection] = useState(() => ({ pathname, view: getInitialView(pathname) }));
+  const [submenu, setSubmenu] = useState<{ pathname: string; group: NavigationGroup | null }>({
+    pathname,
+    group: null,
+  });
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState("");
+  const activeView = selection.pathname === pathname ? selection.view : getInitialView(pathname);
+  const expandedGroup = submenu.pathname === pathname ? submenu.group : null;
+
+  const profileName = user?.name || userEmail;
+  const profileRole = user?.role || "Administrator";
+  const locationLabel = getCompanyLocationLabel(initialLocation);
+  const profileDesignation = user?.designation ? ` · ${user.designation}` : "";
+  const profileDepartment = user?.department ? ` · ${user.department}` : "";
+  const profileEmail = user?.email ?? userEmail;
+
+  function selectView(view: ViewId) {
+    setSelection({ pathname, view });
+    setSubmenu({ pathname, group: getGroupForView(view) });
+  }
+
+  function toggleGroup(group: NavigationGroup) {
+    setSubmenu({
+      pathname,
+      group: expandedGroup === group ? null : group,
+    });
+  }
+
+  async function handleSignOut() {
+    setIsSigningOut(true);
+    setSignOutError("");
+    try {
+      const response = await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+      if (!response.ok) throw new Error("Sign-out failed. Please try again.");
+      router.replace("/");
+      router.refresh();
+    } catch (error) {
+      setSignOutError(error instanceof Error ? error.message : "Sign-out failed. Please try again.");
+      setIsSigningOut(false);
+    }
+  }
+
+  let page: ReactNode = children;
+  switch (activeView) {
+    case "dashboard":
+      page = <Dashboard userEmail={userEmail} initialLocation={initialLocation} />;
+      break;
+    case "masters":
+      page = <MastersPage />;
+      break;
+    case "users":
+      page = <AddUserForm />;
+      break;
+    case "user-access":
+      page = <UserAccessPage />;
+      break;
+    case "departments":
+      page = <PartOptionsMasterPage kind="department" />;
+      break;
+    case "designations":
+      page = <PartOptionsMasterPage kind="designation" />;
+      break;
+    case "office-locations":
+      page = <PartOptionsMasterPage kind="office-location" />;
+      break;
+    case "resources":
+      page = <ResourcesPage />;
+      break;
+    case "customers":
+      page = <MastersWorkspace customerFocus />;
+      break;
+    case "parts":
+      page = <PartsPage />;
+      break;
+    case "part-numbers":
+      page = <PartOptionsMasterPage kind="part-number" />;
+      break;
+    case "order-part-numbers":
+      page = <PartOptionsMasterPage kind="ordering-part-number" />;
+      break;
+    case "asset-owners":
+      page = <PartOptionsMasterPage kind="asset-owner" />;
+      break;
+    case "hardware-categories":
+      page = <PartOptionsMasterPage kind="hardware-category" />;
+      break;
+    case "item-names":
+      page = <PartOptionsMasterPage kind="item-name" />;
+      break;
+    case "inventory-categories":
+      page = <PartOptionsMasterPage kind="inventory-category" />;
+      break;
+    case "warehouse-columns":
+      page = <WarehouseColumnsPage />;
+      break;
+    case "warehouse-locations":
+      page = <PartOptionsMasterPage kind="warehouse-location" />;
+      break;
+    case "incoming-part-statuses":
+      page = <PartOptionsMasterPage kind="incoming-part-status" />;
+      break;
+    case "incoming-from-ir":
+      page = <IncomingFromIrPage />;
+      break;
+    case "incoming-material":
+      page = <IncomingMaterialPage />;
+      break;
+    case "outgoing-customer-hardware":
+      page = <OutgoingCustomerHardwarePage />;
+      break;
+    case "shipment-details":
+      page = <ShipmentDetailsPage />;
+      break;
+    case "delivery-details":
+      page = <DeliveryDetailsPage />;
+      break;
+    case "accounts":
+      page = <AccountsPage />;
+      break;
+    case "people":
+      page = <PeoplePage />;
+      break;
+  }
+  if (!canViewView(activeView, user)) {
+    page = (
+      <main className="workspace-access-denied" role="alert">
+        <span className="eyebrow">ACCESS RESTRICTED</span>
+        <h1>You do not have access to this module</h1>
+        <p>Ask a Super Admin to update your module permissions.</p>
+      </main>
+    );
+  }
+
+  return (
+    <div className="dashboard-shell dashboard-workspace">
+      <header className="workspace-header">
+        <div className="workspace-header-main">
+          <Image
+            className="workspace-brand"
+            src="/aspire-logo.png"
+            alt="Aspire Infocom Technology"
+            width={768}
+            height={768}
+            priority
+          />
+          <span className="workspace-header-divider" aria-hidden="true" />
+          <nav className="workspace-module-navigation" aria-label="Workspace modules">
+            {navigationGroups.map((group) => (
+              <button
+                className={`workspace-module-button${expandedGroup === group.id ? " active" : ""}`}
+                key={group.id}
+                type="button"
+                aria-expanded={expandedGroup === group.id}
+                aria-controls="workspace-subnavigation"
+                onClick={() => toggleGroup(group.id)}
+              >
+                {group.label}
+              </button>
+            ))}
+          </nav>
+          <span className="workspace-header-divider" aria-hidden="true" />
+          <div className="workspace-header-actions">
+            <div className="workspace-user-profile" aria-label={`Signed in as ${profileName}`}>
+              <span className="topbar-avatar" aria-hidden="true">{getInitials(profileName)}</span>
+              <span className="workspace-user-details">
+                <b>{profileName}</b>
+                <small>{profileRole}{profileDesignation}{profileDepartment}</small>
+                <small>{profileEmail} · Location: {locationLabel}</small>
+              </span>
+            </div>
+            <button type="button" className="sign-out-button" onClick={handleSignOut} disabled={isSigningOut}>
+              {isSigningOut ? "Signing out…" : "Sign out"}
+            </button>
+          </div>
+        </div>
+        <nav className="workspace-navigation" aria-label="Main navigation">
+          {expandedGroup && (
+            <div className="workspace-subnavigation" id="workspace-subnavigation" aria-label={`${expandedGroup} pages`}>
+              {navigationItems[expandedGroup]
+                .filter((item) => canViewView(item.id, user))
+                .map((item) => (
+                <button
+                  className={`workspace-navigation-item${activeView === item.id ? " active" : ""}`}
+                  key={item.id}
+                  type="button"
+                  aria-current={activeView === item.id ? "page" : undefined}
+                  onClick={() => selectView(item.id)}
+                >
+                  {item.label}
+                </button>
+                ))}
+            </div>
+          )}
+        </nav>
+        {signOutError && <p className="workspace-sign-out-error" role="alert">{signOutError}</p>}
+      </header>
+      <section className="workspace-content">
+        {page}
+      </section>
+    </div>
+  );
+}

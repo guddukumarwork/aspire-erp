@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { ErpDataProvider } from "./erp-data-provider";
+import { ErpDataProvider } from "@/components/layout/erp-data-provider";
 import "./globals.css";
 
 const geistSans = Geist({
