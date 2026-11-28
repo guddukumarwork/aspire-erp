@@ -2,122 +2,79 @@ import { MongoServerError } from "mongodb";
 import type { Collection, Db } from "mongodb";
 import { NextResponse } from "next/server";
 import { AuthConfigurationError } from "@/lib/auth/auth";
-import { GLOBAL_ERP_STORAGE_KEYS, isErpStorageKey } from "@/lib/utils/erp-storage";
+import { ERP_STORAGE_KEYS, GLOBAL_ERP_STORAGE_KEYS, isErpStorageKey } from "@/lib/utils/erp-storage";
 import { filterErpValueForRead, prepareErpValueForWrite } from "@/lib/server/erp-permissions";
 import { getDatabase } from "@/lib/server/mongodb";
 import { getErpAccess } from "@/lib/server/erp-access";
+import { readEntityTables, writeEntityTables } from "@/lib/server/erp-entity-storage";
 import type { ErpStorageKey } from "@/lib/utils/erp-storage";
 
 export const runtime = "nodejs";
 
-type ErpValueDocument = {
+type LegacyErpDocument = {
   scope: string;
   key: ErpStorageKey;
   value: string;
   revision: number;
-  updatedAt: Date;
-  updatedBy: string;
+  updatedAt?: Date;
+  updatedBy?: string;
+};
+type RevisionDocument = {
+  scope: string;
+  key: ErpStorageKey;
+  revision: number;
+  updatedAt?: Date;
+  updatedBy?: string;
 };
 
 const globalKeys = new Set<string>(GLOBAL_ERP_STORAGE_KEYS);
 const maximumValueBytes = 12 * 1024 * 1024;
-const dedicatedStorageCollections = {
+const dedicatedStorageCollections: Partial<Record<ErpStorageKey, string>> = {
   "aspire-erp-parts": "aspire-erp-parts",
   "aspire-erp-master-records": "aspire-erp-master-records",
   "aspire-erp-warehouse-columns": "aspire-erp-warehouse-columns",
-} satisfies Partial<Record<ErpStorageKey, string>>;
-const dedicatedStorageKeys = Object.keys(dedicatedStorageCollections) as (keyof typeof dedicatedStorageCollections)[];
+};
 
-function isDedicatedStorageKey(key: ErpStorageKey): key is keyof typeof dedicatedStorageCollections {
-  return key in dedicatedStorageCollections;
+async function getRevisionCollection(database: Db) {
+  const revisions = database.collection<RevisionDocument>("erp_data_revisions");
+  await revisions.createIndex({ scope: 1, key: 1 }, { unique: true, name: "erp_data_revisions_scope_key_unique" });
+  return revisions;
 }
 
-function isNewerRecord(candidate: ErpValueDocument, current: ErpValueDocument) {
-  if (candidate.revision !== current.revision) return candidate.revision > current.revision;
-  return candidate.updatedAt.getTime() > current.updatedAt.getTime();
-}
+async function migrateScopeIfNeeded(
+  database: Db,
+  revisions: Collection<RevisionDocument>,
+  scope: string,
+  key: ErpStorageKey,
+) {
+  const current = await revisions.findOne({ scope, key });
+  if (current) return current;
 
-function isAtLeastAsNew(current: ErpValueDocument, candidate: ErpValueDocument) {
-  if (current.revision !== candidate.revision) return current.revision > candidate.revision;
-  const currentUpdatedAt = current.updatedAt.getTime();
-  const candidateUpdatedAt = candidate.updatedAt.getTime();
-  if (currentUpdatedAt !== candidateUpdatedAt) return currentUpdatedAt > candidateUpdatedAt;
-  return current.value === candidate.value && current.updatedBy === candidate.updatedBy;
-}
+  const legacyCollectionName = dedicatedStorageCollections[key] ?? "erp_data";
+  const legacyCollection = database.collection<LegacyErpDocument>(legacyCollectionName);
+  const legacyRecord = await legacyCollection.findOne({ scope, key });
+  const revision = legacyRecord?.revision ?? 0;
 
-async function migrateLegacyRecords(database: Db, legacyCollection: Collection<ErpValueDocument>) {
-  const targetCollections = new Map<keyof typeof dedicatedStorageCollections, Collection<ErpValueDocument>>();
-  for (const key of dedicatedStorageKeys) {
-    const collectionName = dedicatedStorageCollections[key];
-    const collection = database.collection<ErpValueDocument>(collectionName);
-    await collection.createIndex(
-      { scope: 1, key: 1 },
-      { unique: true, name: `${collectionName.replace(/-/g, "_")}_scope_key_unique` },
-    );
-    targetCollections.set(key, collection);
-  }
-
-  const cursor = legacyCollection.find({ key: { $in: dedicatedStorageKeys } });
-  for await (const legacyRecord of cursor) {
-    if (!isDedicatedStorageKey(legacyRecord.key)) continue;
-    const targetCollection = targetCollections.get(legacyRecord.key);
-    if (!targetCollection) continue;
-
-    let migrated = false;
-    for (let attempt = 0; attempt < 3 && !migrated; attempt += 1) {
-      const currentRecord = await targetCollection.findOne({
-        scope: legacyRecord.scope,
-        key: legacyRecord.key,
-      });
-
-      if (!currentRecord) {
-        try {
-          await targetCollection.insertOne(legacyRecord);
-        } catch (error) {
-          if (!(error instanceof MongoServerError) || error.code !== 11000) throw error;
-        }
-        continue;
-      }
-
-      if (isNewerRecord(legacyRecord, currentRecord)) {
-        await targetCollection.updateOne(
-          {
-            scope: currentRecord.scope,
-            key: currentRecord.key,
-            revision: currentRecord.revision,
-            updatedAt: currentRecord.updatedAt,
-          },
-          {
-            $set: {
-              value: legacyRecord.value,
-              revision: legacyRecord.revision,
-              updatedAt: legacyRecord.updatedAt,
-              updatedBy: legacyRecord.updatedBy,
-            },
-          },
-        );
-        continue;
-      }
-
-      if (isAtLeastAsNew(currentRecord, legacyRecord)) migrated = true;
+  try {
+    if (legacyRecord) {
+      await writeEntityTables(database, scope, key, legacyRecord.value);
     }
-
-    if (!migrated) {
-      throw new Error(`Could not safely migrate legacy ERP data for ${legacyRecord.key}.`);
-    }
-
-    await legacyCollection.deleteOne({
-      scope: legacyRecord.scope,
-      key: legacyRecord.key,
-      revision: legacyRecord.revision,
-      updatedAt: legacyRecord.updatedAt,
+    await revisions.insertOne({
+      scope,
+      key,
+      revision,
+      ...(legacyRecord?.updatedAt ? { updatedAt: legacyRecord.updatedAt } : {}),
+      ...(legacyRecord?.updatedBy ? { updatedBy: legacyRecord.updatedBy } : {}),
     });
+    if (legacyRecord) await legacyCollection.deleteOne({ _id: legacyRecord._id });
+    return { scope, key, revision };
+  } catch (error) {
+    if (error instanceof MongoServerError && error.code === 11000) {
+      const migrated = await revisions.findOne({ scope, key });
+      if (migrated) return migrated;
+    }
+    throw error;
   }
-}
-
-function getCollectionForKey(database: Db, key: ErpStorageKey) {
-  const collectionName = isDedicatedStorageKey(key) ? dedicatedStorageCollections[key] : "erp_data";
-  return database.collection<ErpValueDocument>(collectionName);
 }
 
 export async function GET() {
@@ -126,28 +83,25 @@ export async function GET() {
     if ("response" in access) return access.response;
 
     const database = await getDatabase();
-    const legacyCollection = database.collection<ErpValueDocument>("erp_data");
-    await legacyCollection.createIndex({ scope: 1, key: 1 }, { unique: true, name: "erp_data_scope_key_unique" });
-    await migrateLegacyRecords(database, legacyCollection);
-    const records = await legacyCollection.find({
-      scope: { $in: [access.location, "global"] },
-      key: { $nin: dedicatedStorageKeys },
-    }).toArray();
-    for (const key of dedicatedStorageKeys) {
-      const collection = getCollectionForKey(database, key);
-      for (const scope of ["global", access.location]) {
-        const record = await collection.findOne({ scope, key });
-        if (record) records.push(record);
-      }
-    }
+    const revisionsCollection = await getRevisionCollection(database);
     const values: Record<string, string> = {};
     const revisions: Record<string, number> = {};
-    for (const record of records) {
-      const value = filterErpValueForRead(access.user, record.key, record.value);
-      if (value === null) continue;
-      values[record.key] = value;
-      revisions[record.key] = record.revision;
+
+    for (const key of ERP_STORAGE_KEYS) {
+      const scope = globalKeys.has(key) ? "global" : access.location;
+      const state = await migrateScopeIfNeeded(database, revisionsCollection, scope, key);
+      const value = await readEntityTables(database, scope, key);
+      const parsed: unknown = JSON.parse(value);
+      const hasRows = Array.isArray(parsed)
+        ? parsed.length > 0
+        : !!parsed && typeof parsed === "object" && Object.values(parsed).some((part) => Array.isArray(part) && part.length > 0);
+      if (!hasRows && state.revision === 0) continue;
+      const filtered = filterErpValueForRead(access.user, key, value);
+      if (filtered === null) continue;
+      values[key] = filtered;
+      revisions[key] = state.revision;
     }
+
     return NextResponse.json({ values, revisions }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof AuthConfigurationError) {
@@ -188,56 +142,51 @@ export async function PUT(request: Request) {
     } catch {
       return NextResponse.json({ error: "ERP data must contain valid JSON." }, { status: 400 });
     }
-    const expectedRevision = input.expectedRevision as number;
-    const scope = globalKeys.has(input.key) ? "global" : access.location;
+
+    const key = input.key;
+    const scope = globalKeys.has(key) ? "global" : access.location;
     const database = await getDatabase();
-    const legacyCollection = database.collection<ErpValueDocument>("erp_data");
-    await legacyCollection.createIndex({ scope: 1, key: 1 }, { unique: true, name: "erp_data_scope_key_unique" });
-    await migrateLegacyRecords(database, legacyCollection);
-    const collection = getCollectionForKey(database, input.key);
-    const currentRecord = await collection.findOne({ scope, key: input.key });
-    if ((currentRecord?.revision ?? 0) !== expectedRevision) {
+    const revisions = await getRevisionCollection(database);
+    const revisionState = await migrateScopeIfNeeded(database, revisions, scope, key);
+    const currentValue = await readEntityTables(database, scope, key);
+    const expectedRevision = input.expectedRevision as number;
+    if (revisionState.revision !== expectedRevision) {
       return NextResponse.json(
         { error: "This location's data changed elsewhere. Reload the page before saving again." },
         { status: 409 },
       );
     }
-    const prepared = prepareErpValueForWrite(access.user, input.key, currentRecord?.value, input.value);
+
+    const prepared = prepareErpValueForWrite(access.user, key, currentValue, input.value);
     if (!prepared.allowed) {
       return NextResponse.json(
         { error: "You do not have permission to perform this operation in the selected module." },
         { status: 403 },
       );
     }
-    if (!prepared.changed) {
-      return NextResponse.json({ revision: expectedRevision, unchanged: true });
-    }
+    if (!prepared.changed) return NextResponse.json({ revision: expectedRevision, unchanged: true });
     if (Buffer.byteLength(prepared.value, "utf8") > maximumValueBytes) {
       return NextResponse.json({ error: "This ERP data set exceeds the supported size." }, { status: 413 });
     }
-    try {
-      const result = await collection.updateOne(
-        { scope, key: input.key, revision: expectedRevision },
-        {
-          $set: { value: prepared.value, updatedAt: new Date(), updatedBy: access.user.email },
-          $inc: { revision: 1 },
-          $setOnInsert: { scope, key: input.key },
-        },
-        { upsert: expectedRevision === 0 },
+
+    const revisionUpdate = await revisions.updateOne(
+      { scope, key, revision: expectedRevision },
+      { $set: { revision: expectedRevision + 1, updatedAt: new Date(), updatedBy: access.user.email } },
+    );
+    if (revisionUpdate.matchedCount !== 1) {
+      return NextResponse.json(
+        { error: "This location's data changed elsewhere. Reload the page before saving again." },
+        { status: 409 },
       );
-      if (result.matchedCount !== 1 && result.upsertedCount !== 1) {
-        return NextResponse.json(
-          { error: "This location's data changed elsewhere. Reload the page before saving again." },
-          { status: 409 },
-        );
-      }
+    }
+
+    try {
+      await writeEntityTables(database, scope, key, prepared.value);
     } catch (error) {
-      if (error instanceof MongoServerError && error.code === 11000) {
-        return NextResponse.json(
-          { error: "This location's data changed elsewhere. Reload the page before saving again." },
-          { status: 409 },
-        );
-      }
+      await revisions.updateOne(
+        { scope, key, revision: expectedRevision + 1 },
+        { $set: { revision: expectedRevision } },
+      );
       throw error;
     }
 

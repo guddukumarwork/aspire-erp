@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from "react";
-import { getErpValue, setErpValue } from "@/lib/utils/erp-storage";
+import { createErpObjectId, getErpValue, setErpValue } from "@/lib/utils/erp-storage";
 import { useErpPermission } from "@/components/layout/erp-data-provider";
 import {
   isConfiguredWarehouseColumn as isWarehouseColumn,
@@ -221,7 +221,7 @@ export default function WarehouseColumnsPage() {
     }
 
     const nextColumns = [...loadedColumns.records, {
-      id: crypto.randomUUID(),
+      id: createErpObjectId(),
       column,
       rows: rowCount,
       maxCapacity: capacity,

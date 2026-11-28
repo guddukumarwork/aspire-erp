@@ -11,6 +11,8 @@ export const ERP_STORAGE_KEYS = [
   "aspire-erp-people-data",
   "aspire-erp-account-entries",
   "aspire-erp-part-asset-owners",
+  "aspire-erp-product-categories",
+  "aspire-erp-project-names",
   "aspire-erp-part-hardware-categories",
   "aspire-erp-part-item-names",
   "aspire-erp-part-inventory-categories",
@@ -36,6 +38,12 @@ export function isErpStorageKey(key: string): key is ErpStorageKey {
   return (ERP_STORAGE_KEYS as readonly string[]).includes(key);
 }
 
+export function createErpObjectId() {
+  const bytes = new Uint8Array(12);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export function getErpValue(key: string) {
   return isErpStorageKey(key) ? erpValues.get(key) ?? null : null;
 }
@@ -55,10 +63,13 @@ export function hydrateErpValues(
   }
 }
 
-export async function setErpValue(key: string, value: string) {
+export async function setErpValue(key: string, value: string, expectedRevisionOverride?: number) {
   if (!isErpStorageKey(key)) throw new Error("This ERP data type is not supported.");
   JSON.parse(value);
-  const expectedRevision = erpRevisions.get(key) ?? 0;
+  const expectedRevision = expectedRevisionOverride ?? erpRevisions.get(key) ?? 0;
+  if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+    throw new Error("The expected data revision is invalid. Reload the page and try again.");
+  }
   const response = await fetch("/api/erp-data", {
     method: "PUT",
     credentials: "same-origin",

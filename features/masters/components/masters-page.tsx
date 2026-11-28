@@ -5,17 +5,16 @@ import Link from "next/link";
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useErpPermission } from "@/components/layout/erp-data-provider";
 import type { PermissionModuleId } from "@/constants/module-permissions";
-import { getErpValue, setErpValue } from "@/lib/utils/erp-storage";
+import { createErpObjectId, getErpValue, setErpValue } from "@/lib/utils/erp-storage";
 import {
   isMasterRecord,
-  type CategoryMaster,
   type ContactMaster,
   type ItemKind,
   type MasterRecord,
   type MasterStatus,
 } from "@/models/masters";
 
-type MasterSection = "customers" | "suppliers" | "items" | "categories";
+type MasterSection = "customers" | "items";
 type MasterDraft = Record<string, string>;
 
 const storageKey = "aspire-erp-master-records";
@@ -24,15 +23,11 @@ const storageChangedEvent = "aspire-erp-masters-updated";
 
 const sections: { id: MasterSection; label: string; singular: string; icon: string }[] = [
   { id: "customers", label: "Customers", singular: "customer", icon: "♙" },
-  { id: "suppliers", label: "Suppliers", singular: "supplier", icon: "▤" },
   { id: "items", label: "Products & services", singular: "item", icon: "▧" },
-  { id: "categories", label: "Categories", singular: "category", icon: "▦" },
 ];
 const sectionModules: Record<MasterSection, PermissionModuleId> = {
   customers: "customers",
-  suppliers: "suppliers",
   items: "master-items",
-  categories: "master-categories",
 };
 
 const navigation = [
@@ -52,12 +47,9 @@ const emptyDraft: MasterDraft = {
   address: "",
   status: "Active",
   itemKind: "product",
-  categoryId: "",
   unit: "Each",
   price: "0",
   openingStock: "0",
-  appliesTo: "Both",
-  description: "",
 };
 
 const currency = new Intl.NumberFormat("en-IN", {
@@ -89,20 +81,16 @@ function getServerMastersSnapshot() {
 
 function belongsToSection(record: MasterRecord, section: MasterSection) {
   if (section === "customers") return record.kind === "customer";
-  if (section === "suppliers") return record.kind === "supplier";
-  if (section === "items") return record.kind === "product" || record.kind === "service";
-  return record.kind === "category";
+  return record.kind === "product" || record.kind === "service";
 }
 
-function recordSubtitle(record: MasterRecord, categories: CategoryMaster[]) {
-  if (record.kind === "customer" || record.kind === "supplier") {
+function recordSubtitle(record: MasterRecord) {
+  if (record.kind === "customer") {
     return record.contactPerson || record.email || record.phone || "No contact details";
   }
   if (record.kind === "product" || record.kind === "service") {
-    const category = categories.find((item) => item.id === record.categoryId);
-    return `${record.kind === "product" ? "Product" : "Service"}${category ? ` · ${category.name}` : ""}`;
+    return record.kind === "product" ? "Product" : "Service";
   }
-  if (record.kind === "category") return record.description || `For ${record.appliesTo.toLowerCase()}`;
   return "";
 }
 
@@ -110,14 +98,10 @@ export function MastersWorkspace({ customerFocus = false }: { customerFocus?: bo
   const snapshot = useSyncExternalStore(subscribeToMasters, getMastersSnapshot, getServerMastersSnapshot);
   const [selectedSection, setSelectedSection] = useState<MasterSection>("customers");
   const canViewCustomers = useErpPermission("customers", "view");
-  const canViewSuppliers = useErpPermission("suppliers", "view");
   const canViewItems = useErpPermission("master-items", "view");
-  const canViewCategories = useErpPermission("master-categories", "view");
   const availableSections = sections.filter((item) => ({
     customers: canViewCustomers,
-    suppliers: canViewSuppliers,
     items: canViewItems,
-    categories: canViewCategories,
   })[item.id]);
   const section = customerFocus
     ? "customers"
@@ -148,7 +132,6 @@ export function MastersWorkspace({ customerFocus = false }: { customerFocus?: bo
   const dataReady = snapshot !== null && !loaded.error;
   const storageError = actionError || loaded.error;
 
-  const categories = records.filter((record): record is CategoryMaster => record.kind === "category");
   const sectionInfo = sections.find((item) => item.id === section) ?? sections[0];
   const sectionRecords = records.filter((record) => belongsToSection(record, section));
   const query = search.trim().toLowerCase();
@@ -157,7 +140,7 @@ export function MastersWorkspace({ customerFocus = false }: { customerFocus?: bo
     .filter((record) => !query || [
       record.name,
       "code" in record ? record.code : "",
-      recordSubtitle(record, categories),
+      recordSubtitle(record),
       "email" in record ? record.email : "",
       "phone" in record ? record.phone : "",
       "taxNumber" in record ? record.taxNumber : "",
@@ -186,7 +169,7 @@ export function MastersWorkspace({ customerFocus = false }: { customerFocus?: bo
   function openEditRecord(record: MasterRecord) {
     setActionError("");
     setEditingId(record.id);
-    if (record.kind === "customer" || record.kind === "supplier") {
+    if (record.kind === "customer") {
       setDraft({
         ...emptyDraft,
         name: record.name,
@@ -198,24 +181,16 @@ export function MastersWorkspace({ customerFocus = false }: { customerFocus?: bo
         address: record.address,
         status: record.status,
       });
-    } else if (record.kind === "product" || record.kind === "service") {
+    } else {
       setDraft({
         ...emptyDraft,
         name: record.name,
         code: record.code,
         itemKind: record.kind,
-        categoryId: record.categoryId,
         unit: record.unit,
         price: String(record.price),
         openingStock: String(record.openingStock),
         status: record.status,
-      });
-    } else if (record.kind === "category") {
-      setDraft({
-        ...emptyDraft,
-        name: record.name,
-        appliesTo: record.appliesTo,
-        description: record.description,
       });
     }
     setDialogOpen(true);
@@ -249,22 +224,20 @@ export function MastersWorkspace({ customerFocus = false }: { customerFocus?: bo
       : String(formData.get("code") ?? existingCode).trim();
     const duplicate = sectionRecords.some((record) =>
       record.id !== editingId
-      && (section === "categories"
-        ? record.name.toLowerCase() === name.toLowerCase()
-        : "code" in record && record.code.toLowerCase() === code.toLowerCase()),
+      && "code" in record && record.code.toLowerCase() === code.toLowerCase(),
     );
     if (duplicate) {
-      setActionError(section === "categories" ? "A category with this name already exists." : "A record with this code already exists in this section.");
+      setActionError("A record with this code already exists in this section.");
       return;
     }
 
-    const id = editingId ?? crypto.randomUUID();
+    const id = editingId ?? createErpObjectId();
     const status = String(formData.get("status")) === "Inactive" ? "Inactive" : "Active";
     let nextRecord: MasterRecord;
-    if (section === "customers" || section === "suppliers") {
+    if (section === "customers") {
       nextRecord = {
         id,
-        kind: section === "customers" ? "customer" : "supplier",
+        kind: "customer",
         name,
         code,
         contactPerson: String(formData.get("contactPerson")).trim(),
@@ -274,7 +247,7 @@ export function MastersWorkspace({ customerFocus = false }: { customerFocus?: bo
         address: String(formData.get("address")).trim(),
         status,
       };
-    } else if (section === "items") {
+    } else {
       const itemKind: ItemKind = String(formData.get("itemKind")) === "service" ? "service" : "product";
       const price = Number(formData.get("price"));
       const openingStock = itemKind === "product" ? Number(formData.get("openingStock")) : 0;
@@ -282,41 +255,15 @@ export function MastersWorkspace({ customerFocus = false }: { customerFocus?: bo
         setActionError("Enter a valid non-negative selling price and opening stock.");
         return;
       }
-      const categoryId = String(formData.get("categoryId"));
-      const category = categories.find((item) => item.id === categoryId);
-      if (category && category.appliesTo !== "Both" && category.appliesTo !== (itemKind === "product" ? "Products" : "Services")) {
-        setActionError("Choose a category that applies to this product or service.");
-        return;
-      }
       nextRecord = {
         id,
         kind: itemKind,
         name,
         code,
-        categoryId,
         unit: String(formData.get("unit")).trim(),
         price,
         openingStock,
         status,
-      };
-    } else {
-      const appliesTo = String(formData.get("appliesTo"));
-      if (editingId) {
-        const linkedItems = records.filter((record) => (record.kind === "product" || record.kind === "service") && record.categoryId === editingId);
-        const conflictsWithItems = linkedItems.some((record) =>
-          appliesTo !== "Both" && appliesTo !== (record.kind === "product" ? "Products" : "Services"),
-        );
-        if (conflictsWithItems) {
-          setActionError("This category is already used by an item of the other type. Move those items before changing its scope.");
-          return;
-        }
-      }
-      nextRecord = {
-        id,
-        kind: "category",
-        name,
-        appliesTo: appliesTo === "Products" || appliesTo === "Services" ? appliesTo : "Both",
-        description: String(formData.get("description")).trim(),
       };
     }
     const saved = await persistRecords(editingId
@@ -334,10 +281,6 @@ export function MastersWorkspace({ customerFocus = false }: { customerFocus?: bo
 
   async function deleteRecord(record: MasterRecord) {
     if (!canDelete) return;
-    if (record.kind === "category" && records.some((item) => (item.kind === "product" || item.kind === "service") && item.categoryId === record.id)) {
-      setActionError("This category is used by products or services. Reassign those items before deleting it.");
-      return;
-    }
     if (window.confirm(`Delete ${record.name}? This cannot be undone.`)) {
       setActionError("");
       await persistRecords(records.filter((item) => item.id !== record.id));
@@ -345,12 +288,11 @@ export function MastersWorkspace({ customerFocus = false }: { customerFocus?: bo
   }
 
   function renderMasterFields() {
-    if (section === "customers" || section === "suppliers") {
+    if (section === "customers") {
       return (
         <>
           <div className="form-field-row">
-            <label className={`form-field${section === "customers" ? " customer-name-field" : ""}`}><span>{sectionInfo.singular === "customer" ? "Customer" : "Supplier"} name <b>*</b></span><input name="name" defaultValue={draft.name} placeholder="Company or person name" maxLength={100} required /></label>
-            {section === "suppliers" && <label className="form-field"><span>Unique code <b>*</b></span><input name="code" defaultValue={draft.code} placeholder="e.g. SUP-0001" maxLength={30} required /></label>}
+            <label className="form-field customer-name-field"><span>Customer name <b>*</b></span><input name="name" defaultValue={draft.name} placeholder="Company or person name" maxLength={100} required /></label>
           </div>
           <div className="form-field-row">
             <label className={`form-field${section === "customers" ? " customer-contact-field" : ""}`}><span>Contact person</span><input name="contactPerson" defaultValue={draft.contactPerson} placeholder="Primary contact" maxLength={100} /></label>
@@ -375,7 +317,6 @@ export function MastersWorkspace({ customerFocus = false }: { customerFocus?: bo
           </div>
           <div className="form-field-row">
             <label className="form-field"><span>Type <b>*</b></span><select name="itemKind" value={draft.itemKind} onChange={(event) => setDraft({ ...draft, itemKind: event.target.value })}><option value="product">Product</option><option value="service">Service</option></select></label>
-            <label className="form-field"><span>Category</span><select name="categoryId" defaultValue={draft.categoryId}><option value="">Uncategorized</option>{categories.filter((category) => category.appliesTo === "Both" || category.appliesTo === (draft.itemKind === "product" ? "Products" : "Services")).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
           </div>
           <div className="form-field-row">
             <label className="form-field"><span>Unit</span><select name="unit" defaultValue={draft.unit}><option>Each</option><option>Hour</option><option>Day</option><option>Kg</option><option>Gram</option><option>Litre</option><option>Metre</option><option>Box</option><option>Pack</option></select></label>
@@ -387,13 +328,7 @@ export function MastersWorkspace({ customerFocus = false }: { customerFocus?: bo
       );
     }
 
-    return (
-      <>
-        <label className="form-field"><span>Category name <b>*</b></span><input name="name" defaultValue={draft.name} placeholder="e.g. Office supplies" maxLength={100} required /></label>
-        <label className="form-field"><span>Applies to <b>*</b></span><select name="appliesTo" defaultValue={draft.appliesTo}><option>Both</option><option>Products</option><option>Services</option></select></label>
-        <label className="form-field"><span>Description</span><textarea name="description" defaultValue={draft.description} placeholder="What belongs in this category?" maxLength={200} rows={3} /></label>
-      </>
-    );
+    return null;
   }
 
   return (
@@ -540,22 +475,20 @@ export function MastersWorkspace({ customerFocus = false }: { customerFocus?: bo
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3" /><path d="m16 16 4 4" /></svg>
                 <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={`Search ${sectionInfo.label.toLowerCase()}...`} aria-label={`Search ${sectionInfo.label.toLowerCase()}`} />
               </label>
-              {section !== "categories" && <label className="master-status-filter"><span>Status</span><select aria-label="Filter by status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as "all" | MasterStatus)}><option value="all">All statuses</option><option value="Active">Active</option><option value="Inactive">Inactive</option></select></label>}
+              <label className="master-status-filter"><span>Status</span><select aria-label="Filter by status" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as "all" | MasterStatus)}><option value="all">All statuses</option><option value="Active">Active</option><option value="Inactive">Inactive</option></select></label>
               <span className="master-count">{visibleRecords.length} {visibleRecords.length === 1 ? "record" : "records"}</span>
             </div>
             <div className="orders-table-wrap master-table-wrap">
               <table className={`orders-table master-table${customerFocus ? " customer-directory-table" : ""}`}>
                 <thead>
-                  {section === "customers" || section === "suppliers"
+                  {section === "customers"
                     ? <tr><th>NAME / CODE</th><th>CONTACT PERSON</th><th>EMAIL / PHONE</th><th>TAX ID</th><th>STATUS</th><th><span className="visually-hidden">Actions</span></th></tr>
-                    : section === "items"
-                      ? <tr><th>ITEM / CODE</th><th>TYPE / CATEGORY</th><th>UNIT</th><th>SELLING PRICE</th><th>STOCK</th><th>STATUS</th><th><span className="visually-hidden">Actions</span></th></tr>
-                      : <tr><th>CATEGORY</th><th>APPLIES TO</th><th>DESCRIPTION</th><th>ITEMS</th><th><span className="visually-hidden">Actions</span></th></tr>}
+                    : <tr><th>ITEM / CODE</th><th>TYPE</th><th>UNIT</th><th>SELLING PRICE</th><th>STOCK</th><th>STATUS</th><th><span className="visually-hidden">Actions</span></th></tr>}
                 </thead>
                 <tbody>
                   {visibleRecords.map((record) => (
                     <tr key={record.id}>
-                      {(record.kind === "customer" || record.kind === "supplier") && (
+                      {record.kind === "customer" && (
                         <>
                           <td><span className={`master-record-avatar ${record.kind}`}>{record.name.slice(0, 1).toUpperCase()}</span><span className="master-record-name">{record.name}</span><small className="master-record-code">{record.code}</small></td>
                           <td>{record.contactPerson || <span className="master-muted">—</span>}</td>
@@ -568,20 +501,11 @@ export function MastersWorkspace({ customerFocus = false }: { customerFocus?: bo
                       {(record.kind === "product" || record.kind === "service") && (
                         <>
                           <td><span className="master-record-avatar item">{record.name.slice(0, 1).toUpperCase()}</span><span className="master-record-name">{record.name}</span><small className="master-record-code">{record.code}</small></td>
-                          <td><span className="master-record-name">{record.kind === "product" ? "Product" : "Service"}</span><small className="master-record-code">{categories.find((category) => category.id === record.categoryId)?.name ?? "Uncategorized"}</small></td>
+                          <td><span className="master-record-name">{record.kind === "product" ? "Product" : "Service"}</span></td>
                           <td>{record.unit}</td>
                           <td className="master-price">{currency.format(record.price)}</td>
                           <td>{record.kind === "product" ? record.openingStock : <span className="master-muted">—</span>}</td>
                           <td><span className={`status-pill ${record.status.toLowerCase()}`}><i />{record.status}</span></td>
-                          <td className="entry-actions">{canEdit && <button onClick={() => openEditRecord(record)}>Edit</button>}{canDelete && <button onClick={() => deleteRecord(record)}>Delete</button>}</td>
-                        </>
-                      )}
-                      {record.kind === "category" && (
-                        <>
-                          <td><span className="master-record-avatar category">{record.name.slice(0, 1).toUpperCase()}</span><span className="master-record-name">{record.name}</span></td>
-                          <td><span className={`category-scope ${record.appliesTo === "Products" ? "product-scope" : record.appliesTo === "Services" ? "service-scope" : "both-scope"}`}>{record.appliesTo}</span></td>
-                          <td>{record.description || <span className="master-muted">—</span>}</td>
-                          <td>{records.filter((item) => (item.kind === "product" || item.kind === "service") && item.categoryId === record.id).length} items</td>
                           <td className="entry-actions">{canEdit && <button onClick={() => openEditRecord(record)}>Edit</button>}{canDelete && <button onClick={() => deleteRecord(record)}>Delete</button>}</td>
                         </>
                       )}

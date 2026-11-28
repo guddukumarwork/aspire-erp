@@ -33,6 +33,8 @@ type ViewId =
   | "resources"
   | "customers"
   | "parts"
+  | "product-categories"
+  | "project-names"
   | "part-numbers"
   | "order-part-numbers"
   | "asset-owners"
@@ -72,6 +74,8 @@ const navigationItems: Record<NavigationGroup, NavigationItem[]> = {
     { id: "office-locations", label: "Office Location" },
     { id: "customers", label: "Add Customer" },
     { id: "parts", label: "Parts" },
+    { id: "product-categories", label: "Product Category" },
+    { id: "project-names", label: "Project Name" },
     { id: "part-numbers", label: "Part No." },
     { id: "order-part-numbers", label: "Order Part No." },
     { id: "asset-owners", label: "Asset Owner Name" },
@@ -107,6 +111,8 @@ const initialViewByPath: Record<string, ViewId> = {
   "/masters/resources": "resources",
   "/masters/customers": "customers",
   "/masters/parts": "parts",
+  "/masters/product-categories": "product-categories",
+  "/masters/project-names": "project-names",
   "/masters/part-numbers": "part-numbers",
   "/masters/order-part-numbers": "order-part-numbers",
   "/masters/asset-owners": "asset-owners",
@@ -137,7 +143,7 @@ function getInitialView(pathname: string): ViewId {
   return initialViewByPath[pathname] ?? "dashboard";
 }
 
-const masterModules: PermissionModuleId[] = ["customers", "suppliers", "master-items", "master-categories"];
+const masterModules: PermissionModuleId[] = ["customers", "master-items"];
 const viewPermissionModules: Partial<Record<ViewId, PermissionModuleId>> = {
   dashboard: "dashboard",
   departments: "departments",
@@ -146,6 +152,8 @@ const viewPermissionModules: Partial<Record<ViewId, PermissionModuleId>> = {
   resources: "resources",
   customers: "customers",
   parts: "parts",
+  "product-categories": "product-categories",
+  "project-names": "project-names",
   "part-numbers": "parts",
   "order-part-numbers": "parts",
   "asset-owners": "asset-owners",
@@ -208,13 +216,14 @@ export default function DashboardWorkspace({
   const profileName = user?.name || userEmail;
   const profileRole = user?.role || "Administrator";
   const locationLabel = getCompanyLocationLabel(initialLocation);
-  const profileDesignation = user?.designation ? ` · ${user.designation}` : "";
-  const profileDepartment = user?.department ? ` · ${user.department}` : "";
+  const profilePosition = [profileRole, user?.designation, user?.department].filter(Boolean).join(" · ");
+  const profileEmployeeId = user?.employeeId || "—";
+  const profileLocation = user?.location || locationLabel;
   const profileEmail = user?.email ?? userEmail;
 
   function selectView(view: ViewId) {
     setSelection({ pathname, view });
-    setSubmenu({ pathname, group: getGroupForView(view) });
+    setSubmenu({ pathname, group: null });
   }
 
   function toggleGroup(group: NavigationGroup) {
@@ -270,6 +279,12 @@ export default function DashboardWorkspace({
     case "parts":
       page = <PartsPage />;
       break;
+    case "product-categories":
+      page = <PartOptionsMasterPage kind="product-category" />;
+      break;
+    case "project-names":
+      page = <PartOptionsMasterPage kind="project-name" />;
+      break;
     case "part-numbers":
       page = <PartOptionsMasterPage kind="part-number" />;
       break;
@@ -301,7 +316,7 @@ export default function DashboardWorkspace({
       page = <IncomingFromIrPage />;
       break;
     case "incoming-material":
-      page = <IncomingMaterialPage />;
+      page = <IncomingMaterialPage initialLocation={initialLocation} />;
       break;
     case "outgoing-customer-hardware":
       page = <OutgoingCustomerHardwarePage />;
@@ -344,52 +359,65 @@ export default function DashboardWorkspace({
           <span className="workspace-header-divider" aria-hidden="true" />
           <nav className="workspace-module-navigation" aria-label="Workspace modules">
             {navigationGroups.map((group) => (
-              <button
-                className={`workspace-module-button${expandedGroup === group.id ? " active" : ""}`}
+              <div
+                className={`workspace-module-group${expandedGroup === group.id ? " expanded" : ""}`}
                 key={group.id}
-                type="button"
-                aria-expanded={expandedGroup === group.id}
-                aria-controls="workspace-subnavigation"
-                onClick={() => toggleGroup(group.id)}
+                onMouseEnter={() => setSubmenu({ pathname, group: group.id })}
+                onMouseLeave={() => {
+                  if (expandedGroup === group.id) setSubmenu({ pathname, group: null });
+                }}
               >
-                {group.label}
-              </button>
+                <button
+                  className={`workspace-module-button${getGroupForView(activeView) === group.id ? " active" : ""}`}
+                  type="button"
+                  aria-expanded={expandedGroup === group.id}
+                  aria-controls={`workspace-subnavigation-${group.id}`}
+                  onClick={() => { if (expandedGroup !== group.id) toggleGroup(group.id); }}
+                >
+                  <span>{group.label}</span>
+                </button>
+                {expandedGroup === group.id && (
+                  <div className="workspace-subnavigation" id={`workspace-subnavigation-${group.id}`} aria-label={`${group.label} pages`}>
+                    {navigationItems[group.id]
+                      .filter((item) => canViewView(item.id, user))
+                      .map((item) => (
+                        <button
+                          className={`workspace-navigation-item${activeView === item.id ? " active" : ""}`}
+                          key={item.id}
+                          type="button"
+                          aria-current={activeView === item.id ? "page" : undefined}
+                          onClick={() => selectView(item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                  </div>
+                )}
+              </div>
             ))}
           </nav>
           <span className="workspace-header-divider" aria-hidden="true" />
           <div className="workspace-header-actions">
             <div className="workspace-user-profile" aria-label={`Signed in as ${profileName}`}>
               <span className="topbar-avatar" aria-hidden="true">{getInitials(profileName)}</span>
-              <span className="workspace-user-details">
-                <b>{profileName}</b>
-                <small>{profileRole}{profileDesignation}{profileDepartment}</small>
-                <small>{profileEmail} · Location: {locationLabel}</small>
-              </span>
+              <div className="workspace-user-details">
+                <div className="workspace-user-column">
+                  <b>{profileName}</b>
+                  <small className="workspace-user-position">{profilePosition}</small>
+                  <span className="workspace-user-field"><small>Employee ID</small><strong>{profileEmployeeId}</strong></span>
+                </div>
+                <div className="workspace-user-column">
+                  <span className="workspace-user-field"><small>Location</small><strong>{profileLocation}</strong></span>
+                  <span className="workspace-user-field workspace-user-email"><small>Email</small><strong>{profileEmail}</strong></span>
+                </div>
+              </div>
             </div>
+            <span className="workspace-header-divider workspace-signout-divider" aria-hidden="true" />
             <button type="button" className="sign-out-button" onClick={handleSignOut} disabled={isSigningOut}>
               {isSigningOut ? "Signing out…" : "Sign out"}
             </button>
           </div>
         </div>
-        <nav className="workspace-navigation" aria-label="Main navigation">
-          {expandedGroup && (
-            <div className="workspace-subnavigation" id="workspace-subnavigation" aria-label={`${expandedGroup} pages`}>
-              {navigationItems[expandedGroup]
-                .filter((item) => canViewView(item.id, user))
-                .map((item) => (
-                <button
-                  className={`workspace-navigation-item${activeView === item.id ? " active" : ""}`}
-                  key={item.id}
-                  type="button"
-                  aria-current={activeView === item.id ? "page" : undefined}
-                  onClick={() => selectView(item.id)}
-                >
-                  {item.label}
-                </button>
-                ))}
-            </div>
-          )}
-        </nav>
         {signOutError && <p className="workspace-sign-out-error" role="alert">{signOutError}</p>}
       </header>
       <section className="workspace-content">

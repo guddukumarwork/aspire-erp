@@ -3,7 +3,7 @@ export type ItemKind = "product" | "service";
 
 export type ContactMaster = {
   id: string;
-  kind: "customer" | "supplier";
+  kind: "customer";
   name: string;
   code: string;
   contactPerson: string;
@@ -19,22 +19,13 @@ export type ItemMaster = {
   kind: ItemKind;
   name: string;
   code: string;
-  categoryId: string;
   unit: string;
   price: number;
   openingStock: number;
   status: MasterStatus;
 };
 
-export type CategoryMaster = {
-  id: string;
-  kind: "category";
-  name: string;
-  appliesTo: "Products" | "Services" | "Both";
-  description: string;
-};
-
-export type MasterRecord = ContactMaster | ItemMaster | CategoryMaster;
+export type MasterRecord = ContactMaster | ItemMaster;
 
 export type PartMaster = {
   id: string;
@@ -42,6 +33,7 @@ export type PartMaster = {
   customerName: string;
   assetOwnerName: string;
   hardwareCategory: string;
+  productCategory?: string;
   inventoryCategory?: string;
   itemName: string;
   itemDescription: string;
@@ -88,7 +80,7 @@ export function isMasterRecord(value: unknown): value is MasterRecord {
   if (!value || typeof value !== "object") return false;
   const record = value as Record<string, unknown>;
   if (typeof record.id !== "string" || typeof record.name !== "string") return false;
-  if (record.kind === "customer" || record.kind === "supplier") {
+  if (record.kind === "customer") {
     return typeof record.code === "string"
       && typeof record.contactPerson === "string"
       && typeof record.email === "string"
@@ -99,7 +91,6 @@ export function isMasterRecord(value: unknown): value is MasterRecord {
   }
   if (record.kind === "product" || record.kind === "service") {
     return typeof record.code === "string"
-      && typeof record.categoryId === "string"
       && typeof record.unit === "string"
       && typeof record.price === "number"
       && Number.isFinite(record.price)
@@ -107,9 +98,7 @@ export function isMasterRecord(value: unknown): value is MasterRecord {
       && Number.isFinite(record.openingStock)
       && (record.status === "Active" || record.status === "Inactive");
   }
-  return record.kind === "category"
-    && (record.appliesTo === "Products" || record.appliesTo === "Services" || record.appliesTo === "Both")
-    && typeof record.description === "string";
+  return false;
 }
 
 export function isPartMaster(value: unknown): value is PartMaster {
@@ -120,6 +109,7 @@ export function isPartMaster(value: unknown): value is PartMaster {
     && typeof part.customerName === "string"
     && typeof part.assetOwnerName === "string"
     && typeof part.hardwareCategory === "string"
+    && (part.productCategory === undefined || typeof part.productCategory === "string")
     && typeof part.itemName === "string"
     && typeof part.itemDescription === "string"
     && typeof part.partNo === "string"

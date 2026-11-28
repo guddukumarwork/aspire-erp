@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
-import { getErpValue, setErpValue } from "@/lib/utils/erp-storage";
+import { createErpObjectId, getErpValue, setErpValue } from "@/lib/utils/erp-storage";
 import { isPartMaster as isPart, type PartMaster as Part } from "@/models/masters";
 import { useErpPermission } from "@/components/layout/erp-data-provider";
 
@@ -116,6 +116,8 @@ const customersChangedEvent = "aspire-erp-masters-updated";
 const assetOwnersStorageKey = "aspire-erp-part-asset-owners";
 const assetOwnersStorageUnavailable = "__aspire_erp_part_options_storage_unavailable__";
 const assetOwnersChangedEvent = "aspire-erp-part-asset-owners-updated";
+const productCategoriesStorageKey = "aspire-erp-product-categories";
+const productCategoriesChangedEvent = "aspire-erp-product-categories-updated";
 const categoriesStorageKey = "aspire-erp-part-hardware-categories";
 const categoriesChangedEvent = "aspire-erp-part-hardware-categories-updated";
 const itemNamesStorageKey = "aspire-erp-part-item-names";
@@ -152,6 +154,7 @@ function subscribeToMasterData(onChange: () => void) {
   window.addEventListener("storage", onChange);
   window.addEventListener(customersChangedEvent, onChange);
   window.addEventListener(assetOwnersChangedEvent, onChange);
+  window.addEventListener(productCategoriesChangedEvent, onChange);
   window.addEventListener(categoriesChangedEvent, onChange);
   window.addEventListener(itemNamesChangedEvent, onChange);
   window.addEventListener(inventoryCategoriesChangedEvent, onChange);
@@ -161,6 +164,7 @@ function subscribeToMasterData(onChange: () => void) {
     window.removeEventListener("storage", onChange);
     window.removeEventListener(customersChangedEvent, onChange);
     window.removeEventListener(assetOwnersChangedEvent, onChange);
+    window.removeEventListener(productCategoriesChangedEvent, onChange);
     window.removeEventListener(categoriesChangedEvent, onChange);
     window.removeEventListener(itemNamesChangedEvent, onChange);
     window.removeEventListener(inventoryCategoriesChangedEvent, onChange);
@@ -180,6 +184,14 @@ function getCustomersSnapshot() {
 function getAssetOwnersSnapshot() {
   try {
     return getErpValue(assetOwnersStorageKey) ?? "[]";
+  } catch {
+    return assetOwnersStorageUnavailable;
+  }
+}
+
+function getProductCategoriesSnapshot() {
+  try {
+    return getErpValue(productCategoriesStorageKey);
   } catch {
     return assetOwnersStorageUnavailable;
   }
@@ -245,6 +257,7 @@ export default function PartsPage() {
   const snapshot = useSyncExternalStore(subscribeToParts, getPartsSnapshot, getServerPartsSnapshot);
   const masterDataSnapshot = useSyncExternalStore(subscribeToMasterData, getCustomersSnapshot, getServerPartsSnapshot);
   const assetOwnersSnapshot = useSyncExternalStore(subscribeToMasterData, getAssetOwnersSnapshot, getServerPartsSnapshot);
+  const productCategoriesSnapshot = useSyncExternalStore(subscribeToMasterData, getProductCategoriesSnapshot, getServerPartsSnapshot);
   const categoriesSnapshot = useSyncExternalStore(subscribeToMasterData, getCategoriesSnapshot, getServerPartsSnapshot);
   const itemNamesSnapshot = useSyncExternalStore(subscribeToMasterData, getItemNamesSnapshot, getServerPartsSnapshot);
   const inventoryCategoriesSnapshot = useSyncExternalStore(subscribeToMasterData, getInventoryCategoriesSnapshot, getServerPartsSnapshot);
@@ -307,6 +320,10 @@ export default function PartsPage() {
     () => readOptionList(assetOwnersSnapshot, assetOwnersStorageUnavailable, "asset owner"),
     [assetOwnersSnapshot],
   );
+  const productCategories = useMemo(
+    () => readOptionList(productCategoriesSnapshot, assetOwnersStorageUnavailable, "product category"),
+    [productCategoriesSnapshot],
+  );
   const hardwareCategories = useMemo(
     () => readOptionList(categoriesSnapshot, assetOwnersStorageUnavailable, "hardware category"),
     [categoriesSnapshot],
@@ -339,6 +356,7 @@ export default function PartsPage() {
       part.customerName,
       part.assetOwnerName,
       part.hardwareCategory,
+      part.productCategory ?? "",
       part.inventoryCategory ?? "",
       part.itemName,
       part.itemDescription,
@@ -361,6 +379,7 @@ export default function PartsPage() {
       "customerId",
       "assetOwnerName",
       "hardwareCategory",
+      "productCategory",
       "inventoryCategory",
       "itemName",
       "partNo",
@@ -386,6 +405,10 @@ export default function PartsPage() {
     if (!hardwareCategories.options.includes(hardwareCategory) && hardwareCategory !== editingPart?.hardwareCategory) {
       return { error: "Select a hardware category from the Hardware Category master list." };
     }
+    const productCategory = getValue("productCategory");
+    if (productCategory && !productCategories.options.includes(productCategory) && productCategory !== editingPart?.productCategory) {
+      return { error: "Select a product category from the Product Category master list." };
+    }
     const inventoryCategory = getValue("inventoryCategory");
     if (!inventoryCategories.options.includes(inventoryCategory) && inventoryCategory !== editingPart?.inventoryCategory) {
       return { error: "Select an inventory category from the Inventory Category master list." };
@@ -405,11 +428,12 @@ export default function PartsPage() {
 
     return {
       part: {
-        id: editingPart?.id ?? crypto.randomUUID(),
+        id: editingPart?.id ?? createErpObjectId(),
         ...(selectedCustomer ? { customerId: selectedCustomer.id } : {}),
         customerName: selectedCustomer?.name ?? editingPart?.customerName ?? "",
         assetOwnerName,
         hardwareCategory,
+        ...(productCategory ? { productCategory } : {}),
         inventoryCategory,
         itemName,
         itemDescription: getValue("itemDescription"),
@@ -480,7 +504,7 @@ export default function PartsPage() {
     }
   }
 
-  const storageError = actionError || loaded.error || customers.error || assetOwners.error || hardwareCategories.error || itemNames.error || inventoryCategories.error || partNumbers.error || orderingPartNumbers.error;
+  const storageError = actionError || loaded.error || customers.error || assetOwners.error || productCategories.error || hardwareCategories.error || itemNames.error || inventoryCategories.error || partNumbers.error || orderingPartNumbers.error;
   const activeCustomers = customers.records.filter((customer) => customer.status === "Active");
   const customerOptions = [
     ...activeCustomers.map((customer) => ({ value: customer.id, label: customer.name })),
@@ -503,6 +527,12 @@ export default function PartsPage() {
     ...hardwareCategories.options.map((category) => ({ value: category, label: category })),
     ...(editingPart?.hardwareCategory && !hardwareCategories.options.includes(editingPart.hardwareCategory)
       ? [{ value: editingPart.hardwareCategory, label: `${editingPart.hardwareCategory} (saved value)` }]
+      : []),
+  ];
+  const productCategoryOptions = [
+    ...productCategories.options.map((category) => ({ value: category, label: category })),
+    ...(editingPart?.productCategory && !productCategories.options.includes(editingPart.productCategory)
+      ? [{ value: editingPart.productCategory, label: `${editingPart.productCategory} (saved value)` }]
       : []),
   ];
   const itemNameOptions = [
@@ -658,6 +688,18 @@ export default function PartsPage() {
                             disabled={inventoryCategories.error !== "" || inventoryCategoryOptions.length === 0}
                             hint={inventoryCategories.options.length === 0 && !inventoryCategories.error ? <>Add a category in <Link href="/masters/inventory-categories">Inventory Category Master</Link>.</> : undefined}
                           />
+                        </div>
+                        <div className="form-field-row">
+                          <SearchableSelect
+                            name="productCategory"
+                            idSuffix={String(rowId)}
+                            label="Product category"
+                            options={productCategoryOptions}
+                            defaultValue={editingPart?.productCategory ?? ""}
+                            disabled={productCategories.error !== "" || productCategoryOptions.length === 0}
+                            hint={productCategories.options.length === 0 && !productCategories.error ? <>Add a product category in <Link href="/masters/product-categories">Product Category Master</Link>.</> : undefined}
+                          />
+                          <span />
                         </div>
                         <div className="form-field-row">
                           <SearchableSelect

@@ -18,7 +18,7 @@ export type ErpWriteRequirement = {
 
 const storagePermissionRules: Record<ErpStorageKey, StoragePermissionRule> = {
   "aspire-erp-master-records": {
-    readModules: ["customers", "suppliers", "master-items", "master-categories", "parts", "incoming-from-ir", "incoming-material", "outgoing-customer-hardware", "shipment-details", "delivery-details"],
+    readModules: ["customers", "master-items", "parts", "incoming-from-ir", "incoming-material", "outgoing-customer-hardware", "shipment-details", "delivery-details"],
     writeModules: [],
   },
   "aspire-erp-parts": {
@@ -64,6 +64,14 @@ const storagePermissionRules: Record<ErpStorageKey, StoragePermissionRule> = {
   "aspire-erp-part-asset-owners": {
     readModules: ["asset-owners", "parts", "incoming-material", "outgoing-customer-hardware"],
     writeModules: ["asset-owners"],
+  },
+  "aspire-erp-product-categories": {
+    readModules: ["product-categories", "master-items", "parts"],
+    writeModules: ["product-categories"],
+  },
+  "aspire-erp-project-names": {
+    readModules: ["project-names", "incoming-material", "outgoing-customer-hardware"],
+    writeModules: ["project-names"],
   },
   "aspire-erp-part-hardware-categories": {
     readModules: ["hardware-categories", "parts", "incoming-material", "outgoing-customer-hardware"],
@@ -111,6 +119,8 @@ const emptyValues = new Set<ErpStorageKey>([
   "aspire-erp-delivery-details",
   "aspire-erp-account-entries",
   "aspire-erp-part-asset-owners",
+  "aspire-erp-product-categories",
+  "aspire-erp-project-names",
   "aspire-erp-part-hardware-categories",
   "aspire-erp-part-item-names",
   "aspire-erp-part-inventory-categories",
@@ -227,6 +237,9 @@ function prepareMasterRecordsWrite(user: User, currentValue: string | undefined,
   if (!Array.isArray(currentRecords) || !Array.isArray(requestedRecords)) {
     throw new Error("Master data must be an array.");
   }
+  if (!requestedRecords.every((record) => getMasterRecordModule(record) !== null)) {
+    return { allowed: false, value: currentValue ?? "[]", changed: false };
+  }
   if (user.role === "Super Admin") {
     return {
       allowed: true,
@@ -292,7 +305,6 @@ function canReadMasterRecord(user: User, record: unknown) {
   const dependencies: Partial<Record<PermissionModuleId, readonly PermissionModuleId[]>> = {
     customers: ["parts", "incoming-material", "outgoing-customer-hardware", "shipment-details", "delivery-details"],
     "master-items": ["incoming-material", "outgoing-customer-hardware"],
-    "master-categories": ["master-items"],
   };
   return dependencies[moduleId]?.some((dependentModule) =>
     hasUserPermission(user.role, user.permissions, dependentModule, "view"),
@@ -302,9 +314,7 @@ function canReadMasterRecord(user: User, record: unknown) {
 function getMasterRecordModule(record: unknown): PermissionModuleId | null {
   if (!isRecord(record)) return null;
   if (record.kind === "customer") return "customers";
-  if (record.kind === "supplier") return "suppliers";
   if (record.kind === "product" || record.kind === "service") return "master-items";
-  if (record.kind === "category") return "master-categories";
   return null;
 }
 

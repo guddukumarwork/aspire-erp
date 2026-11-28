@@ -13,7 +13,7 @@ import { getUserMasterOptions, setUserMasterOptions } from "@/lib/utils/user-mas
 import { useErpPermission, useErpUser } from "@/components/layout/erp-data-provider";
 import type { PermissionModuleId } from "@/constants/module-permissions";
 
-type PartOptionKind = "asset-owner" | "hardware-category" | "item-name" | "inventory-category" | "warehouse-location" | "incoming-part-status" | "part-number" | "ordering-part-number" | UserMasterOptionKind;
+type PartOptionKind = "asset-owner" | "product-category" | "project-name" | "hardware-category" | "item-name" | "inventory-category" | "warehouse-location" | "incoming-part-status" | "part-number" | "ordering-part-number" | UserMasterOptionKind;
 
 const optionSettings: Record<PartOptionKind, { label: string; singular: string; storageKey: string; eventName: string }> = {
   "asset-owner": {
@@ -21,6 +21,18 @@ const optionSettings: Record<PartOptionKind, { label: string; singular: string; 
     singular: "asset owner",
     storageKey: "aspire-erp-part-asset-owners",
     eventName: "aspire-erp-part-asset-owners-updated",
+  },
+  "product-category": {
+    label: "Product Category",
+    singular: "product category",
+    storageKey: "aspire-erp-product-categories",
+    eventName: "aspire-erp-product-categories-updated",
+  },
+  "project-name": {
+    label: "Project Name",
+    singular: "project name",
+    storageKey: "aspire-erp-project-names",
+    eventName: "aspire-erp-project-names-updated",
   },
   "hardware-category": {
     label: "Hardware Category",
@@ -76,6 +88,8 @@ const optionSettings: Record<PartOptionKind, { label: string; singular: string; 
 };
 const optionPermissionModules: Record<Exclude<PartOptionKind, "warehouse-location">, PermissionModuleId> = {
   "asset-owner": "asset-owners",
+  "product-category": "product-categories",
+  "project-name": "project-names",
   "hardware-category": "hardware-categories",
   "item-name": "item-names",
   "inventory-category": "inventory-categories",
@@ -111,6 +125,8 @@ function getOptionUsage(kind: PartOptionKind) {
   if (kind === "warehouse-location" || kind === "incoming-part-status") {
     return "Available for incoming material";
   }
+  if (kind === "product-category") return "Available for products and parts";
+  if (kind === "project-name") return "Available in project forms";
   return "Available for part records";
 }
 
@@ -126,6 +142,12 @@ function OptionTypeIcon({ kind }: { kind: PartOptionKind }) {
   }
   if (kind === "asset-owner") {
     return <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="8" r="3" /><path d="M5 20v-1.2A4.8 4.8 0 0 1 9.8 14h4.4a4.8 4.8 0 0 1 4.8 4.8V20" /></svg>;
+  }
+  if (kind === "product-category") {
+    return <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 5h16v14H4z" /><path d="M8 9h8m-8 4h5" /><circle cx="17" cy="15" r="2" /></svg>;
+  }
+  if (kind === "project-name") {
+    return <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16v13H4zM8 7V4h8v3" /><path d="M4 12h16m-10 0v2h4v-2" /></svg>;
   }
   if (kind === "hardware-category") {
     return <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /><path d="M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4" /><path d="M10 10h4v4h-4z" /></svg>;
@@ -327,6 +349,8 @@ export function PartOptionsMasterPage({ kind }: { kind: PartOptionKind }) {
               <span className="nav-icon" aria-hidden="true">▦</span>Master<span className="nav-group-chevron" aria-hidden="true">⌄</span>
             </summary>
             <div className="sidebar-subnav" aria-label="Master submenu">
+              <Link className={`nav-subitem${kind === "product-category" ? " active" : ""}`} href="/masters/product-categories" data-label="Product Category">Product Category</Link>
+              <Link className={`nav-subitem${kind === "project-name" ? " active" : ""}`} href="/masters/project-names" data-label="Project Name">Project Name</Link>
               <Link className="nav-subitem" href="/masters/resources" data-label="Add Resource"><span aria-hidden="true">＋</span>Add Resource</Link>
               <Link className="nav-subitem" href="/masters/customers" data-label="Add Customer"><span aria-hidden="true">＋</span>Add Customer</Link>
               <Link className="nav-subitem" href="/masters/parts" data-label="Parts"><span aria-hidden="true">▤</span>Parts</Link>
