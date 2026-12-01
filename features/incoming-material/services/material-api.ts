@@ -43,6 +43,10 @@ export function subscribeToIncoming(onChange: () => void) {
   return subscribeToEvents([INCOMING_UPDATED_EVENT], onChange);
 }
 
+export function subscribeToOutgoing(onChange: () => void) {
+  return subscribeToEvents([OUTGOING_UPDATED_EVENT], onChange);
+}
+
 export function subscribeToWarehouse(onChange: () => void) {
   return subscribeToEvents([WAREHOUSE_UPDATED_EVENT, INCOMING_UPDATED_EVENT, OUTGOING_UPDATED_EVENT], onChange);
 }

@@ -5,18 +5,15 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { getCompanyLocationLabel, type CompanyLocation } from "@/constants/company-location";
 import { hasUserPermission, type PermissionModuleId } from "@/constants/module-permissions";
-import AccountsPage from "@/features/accounts/components/accounts-page";
-import DeliveryDetailsPage from "@/features/delivery-details/components/delivery-details-page";
-import IncomingFromIrPage from "@/features/incoming-from-ir/components/incoming-from-ir-page";
 import IncomingMaterialPage from "@/features/incoming-material/components/incoming-material-page";
+import IncomingMaterialRecordsPage from "@/features/incoming-material/components/incoming-material-records-page";
 import MastersPage, { MastersWorkspace } from "@/features/masters/components/masters-page";
 import { PartOptionsMasterPage } from "@/features/masters/components/part-options-master-page";
 import PartsPage from "@/features/masters/components/parts-page";
 import ResourcesPage from "@/features/masters/components/resources-page";
 import WarehouseColumnsPage from "@/features/masters/components/warehouse-columns-page";
 import OutgoingCustomerHardwarePage from "@/features/outgoing-customer-hardware/components/outgoing-customer-hardware-page";
-import PeoplePage from "@/features/people/components/people-page";
-import ShipmentDetailsPage from "@/features/shipment-details/components/shipment-details-page";
+import DeliveryChallanListPage from "@/features/outgoing-customer-hardware/components/delivery-challan-list-page";
 import AddUserForm from "@/components/forms/add-user-form";
 import UserAccessPage from "@/components/forms/user-access-page";
 import Dashboard from "@/components/dashboard/dashboard-page";
@@ -46,7 +43,9 @@ type ViewId =
   | "incoming-part-statuses"
   | "incoming-from-ir"
   | "incoming-material"
+  | "incoming-material-records"
   | "outgoing-customer-hardware"
+  | "download-dc"
   | "shipment-details"
   | "delivery-details"
   | "accounts"
@@ -86,17 +85,14 @@ const navigationItems: Record<NavigationGroup, NavigationItem[]> = {
     { id: "incoming-part-statuses", label: "Incoming Part Status" },
   ],
   inword: [
-    { id: "incoming-from-ir", label: "Incoming from IR" },
-    { id: "incoming-material", label: "Incoming Material" },
+    { id: "incoming-material", label: "Add Incoming Material" },
   ],
   outword: [
     { id: "outgoing-customer-hardware", label: "Outgoing customer hardware" },
-    { id: "shipment-details", label: "Shipment details" },
-    { id: "delivery-details", label: "Delivery details" },
+    { id: "download-dc", label: "Download DC" },
   ],
   mis: [
-    { id: "accounts", label: "Accounts" },
-    { id: "people", label: "People" },
+    { id: "incoming-material-records", label: "Report" },
   ],
 };
 
@@ -124,7 +120,11 @@ const initialViewByPath: Record<string, ViewId> = {
   "/masters/incoming-part-statuses": "incoming-part-statuses",
   "/incoming-from-ir": "incoming-from-ir",
   "/incoming-material": "incoming-material",
+  "/reports": "incoming-material-records",
+  "/incoming-material/records": "incoming-material-records",
+  "/outgoing-customer-hardware/records": "incoming-material-records",
   "/outgoing-customer-hardware": "outgoing-customer-hardware",
+  "/outgoing-customer-hardware/download-dc": "download-dc",
   "/shipment-details": "shipment-details",
   "/delivery-details": "delivery-details",
   "/accounts": "accounts",
@@ -134,8 +134,8 @@ const initialViewByPath: Record<string, ViewId> = {
 function getGroupForView(view: ViewId): NavigationGroup {
   if (view === "dashboard") return "dashboard";
   if (view === "incoming-from-ir" || view === "incoming-material") return "inword";
-  if (view === "outgoing-customer-hardware" || view === "shipment-details" || view === "delivery-details") return "outword";
-  if (view === "accounts" || view === "people") return "mis";
+  if (view === "outgoing-customer-hardware" || view === "download-dc" || view === "shipment-details" || view === "delivery-details") return "outword";
+  if (view === "incoming-material-records" || view === "accounts" || view === "people") return "mis";
   return "master";
 }
 
@@ -164,7 +164,9 @@ const viewPermissionModules: Partial<Record<ViewId, PermissionModuleId>> = {
   "incoming-part-statuses": "incoming-part-statuses",
   "incoming-from-ir": "incoming-from-ir",
   "incoming-material": "incoming-material",
+  "incoming-material-records": "incoming-material",
   "outgoing-customer-hardware": "outgoing-customer-hardware",
+  "download-dc": "outgoing-customer-hardware",
   "shipment-details": "shipment-details",
   "delivery-details": "delivery-details",
   accounts: "accounts",
@@ -173,6 +175,10 @@ const viewPermissionModules: Partial<Record<ViewId, PermissionModuleId>> = {
 
 function canViewView(view: ViewId, user: ReturnType<typeof useErpUser>) {
   if (!user) return false;
+  if (view === "incoming-material-records") {
+    return hasUserPermission(user.role, user.permissions, "incoming-material", "view")
+      || hasUserPermission(user.role, user.permissions, "outgoing-customer-hardware", "view");
+  }
   if (view === "users" || view === "user-access") return user.role === "Super Admin";
   if (view === "warehouse-locations") return user.role === "Super Admin";
   if (view === "masters") {
@@ -318,8 +324,14 @@ export default function DashboardWorkspace({
     case "incoming-material":
       page = <IncomingMaterialPage initialLocation={initialLocation} />;
       break;
+    case "incoming-material-records":
+      page = <IncomingMaterialRecordsPage />;
+      break;
     case "outgoing-customer-hardware":
-      page = <OutgoingCustomerHardwarePage />;
+      page = <OutgoingCustomerHardwarePage initialLocation={initialLocation} />;
+      break;
+    case "download-dc":
+      page = <DeliveryChallanListPage />;
       break;
     case "shipment-details":
       page = <ShipmentDetailsPage />;

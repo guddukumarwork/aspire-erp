@@ -10,8 +10,8 @@ import {
   isStockReceiptPlacement as isStockReceipt,
   isWarehouseShipment as isShipment,
   type StockReceiptPlacement as StockReceipt,
-} from "@/models/warehouse";
-import type { WarehouseColumn } from "@/models/incoming-material";
+} from "@/features/masters/models/warehouse";
+import type { WarehouseColumn } from "@/features/incoming-material/models/incoming-material";
 
 const columnsStorageKey = "aspire-erp-warehouse-columns";
 const columnsChangedEvent = "aspire-erp-warehouse-columns-updated";

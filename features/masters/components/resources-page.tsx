@@ -132,7 +132,6 @@ export default function ResourcesMasterPage() {
               <span className="nav-group-chevron" aria-hidden="true">⌄</span>
             </summary>
             <div className="sidebar-subnav" aria-label="Inword submenu">
-              <Link className="nav-subitem" href="/incoming-from-ir" data-label="Incoming from IR"><span aria-hidden="true">↘</span>Incoming from IR</Link>
               <Link className="nav-subitem" href="/incoming-material" data-label="Incoming Material"><span aria-hidden="true">▣</span>Incoming Material</Link>
             </div>
           </details>
@@ -140,8 +139,6 @@ export default function ResourcesMasterPage() {
             <summary className="nav-item" data-label="Outword"><span className="nav-icon" aria-hidden="true">▧</span>Outword<span className="nav-group-chevron" aria-hidden="true">⌄</span></summary>
             <div className="sidebar-subnav" aria-label="Outword submenu">
               <Link className="nav-subitem" href="/outgoing-customer-hardware" data-label="Outgoing customer hardware"><span aria-hidden="true">↗</span>Outgoing customer hardware</Link>
-              <Link className="nav-subitem" href="/shipment-details" data-label="Shipment details"><span aria-hidden="true">▤</span>Shipment details</Link>
-              <Link className="nav-subitem" href="/delivery-details" data-label="Delivery details"><span aria-hidden="true">▣</span>Delivery details</Link>
             </div>
           </details>
           <Link className="nav-item" href="/dashboard#overview" data-label="MIS"><span className="nav-icon" aria-hidden="true">▥</span>MIS</Link>
@@ -184,7 +181,7 @@ export default function ResourcesMasterPage() {
             ) : (
               <div className="transactions-empty"><span className="empty-ledger-icon">▦</span><strong>No resources yet</strong><p>Add a resource to make it available in the incoming record form.</p></div>
             )}
-            <div className="transactions-footer"><span>Resources are saved to this location</span><Link href="/incoming-from-ir">Go to Incoming from IR →</Link></div>
+            <div className="transactions-footer"><span>Resources are saved to this location</span></div>
           </section>
           <footer className="dashboard-footer"><span>© 2026 Aspire Infocom Technology</span><span>All systems operational <i /></span></footer>
         </div>

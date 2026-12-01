@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { createErpObjectId, getErpValue, setErpValue } from "@/lib/utils/erp-storage";
-import { isPartMaster as isPart, type PartMaster as Part } from "@/models/masters";
+import { isPartMaster as isPart, type PartMaster as Part } from "@/features/masters/models/masters";
 import { useErpPermission } from "@/components/layout/erp-data-provider";
 
 type SearchOption = {

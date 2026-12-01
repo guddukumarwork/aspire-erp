@@ -1,4 +1,4 @@
-import type { WarehouseColumn } from "./incoming-material";
+import type { WarehouseColumn } from "@/features/incoming-material/models/incoming-material";
 
 export type StockReceiptPlacement = {
   binColumn?: string;

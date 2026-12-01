@@ -1,545 +1,1115 @@
-"use client";
 
+"use client";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useMemo, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
-import { getErpValue, setErpValue } from "@/lib/utils/erp-storage";
-import { useErpPermission } from "@/components/layout/erp-data-provider";
-import { isMasterOption, type MasterOption } from "@/models/masters";
-import {
-  isOutgoingPart as isPart,
-  isOutgoingShipment,
-  isStockReceipt,
-  type OutgoingPart as Part,
-  type OutgoingShipment,
-  type StockReceipt,
-} from "@/models/outgoing-shipment";
+import { useErpPermission, useErpUser } from "@/components/layout/erp-data-provider";
+import type { CompanyLocation } from "@/constants/company-location";
+import { isIncomingMaterial, type IncomingMaterial } from "@/features/incoming-material/models/incoming-material";
+import type { OutgoingMaterial, OutgoingMaterialItem } from "@/features/outgoing-customer-hardware/models/outgoing-material";
+import { createErpObjectId, getErpValue, setErpValue } from "@/lib/utils/erp-storage";
+import { OUTGOING_STORAGE_KEY, OUTGOING_UPDATED_EVENT } from "@/features/incoming-material/services/material-api";
+import DeliveryChallanDocument, {
+  createDeliveryChallanLines,
+  type DeliveryChallanLine,
+} from "./delivery-challan-document";
 
-type SearchOption = {
-  value: string;
-  label: string;
+
+type Pagination = {
+  page: number;
+  limit: number;
+  totalItems: number;
+  totalPages: number;
+  hasNextPage: boolean;
+  hasPreviousPage: boolean;
 };
 
-function SearchableSelect({
-  name,
-  label,
-  options,
-  value,
-  onValueChange,
-  disabled = false,
-  hint,
-}: {
-  name: string;
-  label: string;
-  options: SearchOption[];
-  value: string;
-  onValueChange: (value: string) => void;
-  disabled?: boolean;
-  hint?: ReactNode;
-}) {
-  const [query, setQuery] = useState("");
-  const [open, setOpen] = useState(false);
-  const selectedOption = options.find((option) => option.value === value);
-  const filteredOptions = options.filter((option) => option.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+type ApiResponse = {
+  items?: unknown;
+  pagination?: Pagination;
+  error?: string;
+};
 
-  function selectOption(option: SearchOption) {
-    onValueChange(option.value);
-    setQuery("");
-    setOpen(false);
-  }
+type TicketNumberMode = "single" | "multiple";
 
-  return (
-    <label className="form-field searchable-select-field">
-      <span>{label} <b>*</b></span>
-      <div className="searchable-select-control">
-        <input type="hidden" name={name} value={value} />
-        <button
-          type="button"
-          className="searchable-select-trigger"
-          aria-haspopup="listbox"
-          aria-expanded={open}
-          aria-controls={`${name}-options`}
-          aria-label={`${label}: ${selectedOption?.label ?? "Select an option"}`}
-          disabled={disabled}
-          onClick={() => { setQuery(""); setOpen(!open); }}
-        >
-          <span>{selectedOption?.label ?? `Select ${label.toLowerCase()}`}</span>
-          <span className="searchable-select-chevron" aria-hidden="true">⌄</span>
-        </button>
-        {open && !disabled && (
-          <div className="searchable-select-menu">
-            <input
-              type="search"
-              className="searchable-select-search"
-              aria-label={`Search ${label}`}
-              placeholder={`Search ${label.toLowerCase()}...`}
-              autoComplete="off"
-              autoFocus
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setOpen(false);
-                if (event.key === "Enter" && filteredOptions.length > 0) {
-                  event.preventDefault();
-                  selectOption(filteredOptions[0]);
-                }
-              }}
-            />
-            <ul className="searchable-select-options" id={`${name}-options`} role="listbox" aria-label={`${label} options`}>
-              {filteredOptions.map((option) => (
-                <li key={option.value}>
-                  <button type="button" role="option" aria-selected={value === option.value} onClick={() => selectOption(option)}>
-                    {option.label}
-                  </button>
-                </li>
-              ))}
-              {filteredOptions.length === 0 && <li className="searchable-select-empty">No matching options</li>}
-            </ul>
-          </div>
-        )}
-      </div>
-      {hint && <small className="incoming-field-hint">{hint}</small>}
-    </label>
-  );
+type IssueFields = {
+  ticketNo: string;
+  projectName: string;
+  address: string;
+  contactName: string;
+  gstNumber: string;
+  contactNumber: string;
+  courierName: string;
+  awbNumber: string;
+  numberOfBoxes: string;
+  weightKg: string;
+  remarks: string;
+};
+
+type GeneratedDeliveryChallan = {
+  record: OutgoingMaterial;
+  preparedBy: string;
+  lines: DeliveryChallanLine[];
+};
+
+function today() {
+  const date = new Date();
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 }
 
-const storageKey = "aspire-erp-master-records";
-const storageUnavailable = "__aspire_erp_master_storage_unavailable__";
-const storageChangedEvent = "aspire-erp-masters-updated";
-const partsStorageKey = "aspire-erp-parts";
-const partsStorageUnavailable = "__aspire_erp_parts_storage_unavailable__";
-const partsChangedEvent = "aspire-erp-parts-updated";
-const incomingStorageKey = "aspire-erp-incoming-material";
-const incomingStorageUnavailable = "__aspire_erp_incoming_material_storage_unavailable__";
-const incomingChangedEvent = "aspire-erp-incoming-material-updated";
-const outgoingStorageKey = "aspire-erp-outgoing-customer-hardware";
-const outgoingStorageUnavailable = "__aspire_erp_outgoing_storage_unavailable__";
-const outgoingChangedEvent = "aspire-erp-outgoing-customer-hardware-updated";
+function getNextMonthlyDcNumber(records: unknown[], date: string) {
+  const [year, month] = date.split("-");
+  if (!/^\d{4}$/.test(year ?? "") || !/^\d{2}$/.test(month ?? "")) {
+    throw new Error("The current date could not be used to generate a DC number.");
+  }
 
-function subscribeToMasters(onChange: () => void) {
-  window.addEventListener("storage", onChange);
-  window.addEventListener(storageChangedEvent, onChange);
-  return () => {
-    window.removeEventListener("storage", onChange);
-    window.removeEventListener(storageChangedEvent, onChange);
+  let latestSerial = 0;
+  for (const record of records) {
+    if (!isRecord(record) || typeof record.dcNo !== "string") continue;
+    const match = /^ASP\/(\d{4})\/(\d{2})\/(\d+)$/.exec(record.dcNo);
+    if (!match || match[1] !== year || match[2] !== month) continue;
+
+    const serial = Number(match[3]);
+    if (!Number.isSafeInteger(serial) || serial < 1) {
+      throw new Error("An existing DC number has an invalid monthly sequence.");
+    }
+    latestSerial = Math.max(latestSerial, serial);
+  }
+
+  if (latestSerial >= Number.MAX_SAFE_INTEGER) {
+    throw new Error("The DC number sequence has reached its supported limit.");
+  }
+
+  return `ASP/${year}/${month}/${String(latestSerial + 1).padStart(3, "0")}`;
+}
+
+function initialIssueFields(): IssueFields {
+  return {
+    ticketNo: "",
+    projectName: "",
+    address: "",
+    contactName: "",
+    contactNumber: "",
+    gstNumber: "",
+    courierName: "",
+    awbNumber: "",
+    numberOfBoxes: "",
+    weightKg: "",
+    remarks: "",
   };
 }
 
-function subscribeToParts(onChange: () => void) {
-  window.addEventListener("storage", onChange);
-  window.addEventListener(partsChangedEvent, onChange);
-  return () => {
-    window.removeEventListener("storage", onChange);
-    window.removeEventListener(partsChangedEvent, onChange);
-  };
+function getSerialNumber(item: IncomingMaterial) {
+  return item.serialNumbers?.[0] ?? "";
 }
 
-function subscribeToStock(onChange: () => void) {
-  window.addEventListener("storage", onChange);
-  window.addEventListener(incomingChangedEvent, onChange);
-  window.addEventListener(outgoingChangedEvent, onChange);
-  return () => {
-    window.removeEventListener("storage", onChange);
-    window.removeEventListener(incomingChangedEvent, onChange);
-    window.removeEventListener(outgoingChangedEvent, onChange);
-  };
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function getMastersSnapshot() {
-  try {
-    return getErpValue(storageKey) ?? "[]";
-  } catch {
-    return storageUnavailable;
+function createOutgoingItems(
+  selectedItems: IncomingMaterial[],
+  getTicketNumber: (item: IncomingMaterial) => string,
+): OutgoingMaterialItem[] {
+  const groupedItems = new Map<string, OutgoingMaterialItem>();
+  const usedSerials = new Set<string>();
+
+  for (const incoming of selectedItems) {
+    const serialNumber = getSerialNumber(incoming);
+    if (!serialNumber || usedSerials.has(serialNumber.toLocaleLowerCase())) {
+      throw new Error("Every selected incoming item must have a unique serial number.");
+    }
+    if (!Number.isFinite(incoming.unitRate) || incoming.unitRate < 0) {
+      throw new Error(`The unit rate for serial ${serialNumber} is invalid.`);
+    }
+
+    usedSerials.add(serialNumber.toLocaleLowerCase());
+    const ticketNo = getTicketNumber(incoming);
+    const key = `${incoming.id}:${incoming.partId}:${ticketNo.toLocaleLowerCase()}`;
+    const existing = groupedItems.get(key);
+    if (existing) {
+      existing.quantity += 1;
+      existing.serialNumbers.push(serialNumber);
+      existing.amount = Number((existing.quantity * existing.rate).toFixed(2));
+      continue;
+    }
+
+    groupedItems.set(key, {
+      partId: incoming.partId,
+      partNo: incoming.partNo,
+      orderingPartNo: incoming.orderingPartNo,
+      itemName: incoming.itemName,
+      itemDescription: incoming.itemDescription,
+      inventoryCategory: incoming.inventoryCategory,
+      hardwareCategory: incoming.hardwareCategory,
+      inwardId: incoming.id,
+      inwardTicketNo: incoming.inwTicketNo,
+      ticketNo,
+      quantity: 1,
+      serialNumbers: [serialNumber],
+      rate: incoming.unitRate,
+      amount: Number(incoming.unitRate.toFixed(2)),
+      remarks: incoming.remarks ?? "",
+    });
   }
+
+  return [...groupedItems.values()];
 }
 
-function getPartsSnapshot() {
-  try {
-    return getErpValue(partsStorageKey) ?? "[]";
-  } catch {
-    return partsStorageUnavailable;
-  }
-}
-
-function getIncomingSnapshot() {
-  try {
-    return getErpValue(incomingStorageKey) ?? "[]";
-  } catch {
-    return incomingStorageUnavailable;
-  }
-}
-
-function getOutgoingSnapshot() {
-  try {
-    return getErpValue(outgoingStorageKey) ?? "[]";
-  } catch {
-    return outgoingStorageUnavailable;
-  }
-}
-
-function getServerMastersSnapshot() {
-  return "[]";
-}
-
-function getServerPartsSnapshot() {
-  return "[]";
-}
-
-function getServerStockSnapshot() {
-  return "[]";
-}
-
-function getTodayDate() {
-  const today = new Date();
-  return new Date(today.getTime() - today.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
-}
-
-export default function OutgoingCustomerHardwarePage() {
+export default function OutgoingCustomerHardwarePage({ initialLocation }: { initialLocation: CompanyLocation }) {
   const canAdd = useErpPermission("outgoing-customer-hardware", "add");
-  const snapshot = useSyncExternalStore(subscribeToMasters, getMastersSnapshot, getServerMastersSnapshot);
-  const partsSnapshot = useSyncExternalStore(subscribeToParts, getPartsSnapshot, getServerPartsSnapshot);
-  const stockSnapshot = useSyncExternalStore(subscribeToStock, getIncomingSnapshot, getServerStockSnapshot);
-  const outgoingSnapshot = useSyncExternalStore(subscribeToStock, getOutgoingSnapshot, getServerStockSnapshot);
-  const [selectedCustomerId, setSelectedCustomerId] = useState("");
-  const [selectedPartId, setSelectedPartId] = useState("");
-  const [quantity, setQuantity] = useState("");
-  const [selectedSerials, setSelectedSerials] = useState<string[]>([]);
-  const [actionError, setActionError] = useState("");
-  const loaded = useMemo(() => {
-    if (snapshot === storageUnavailable) {
-      return { records: [] as MasterOption[], error: "Location data is unavailable. Refresh the page and try again." };
-    }
+  const user = useErpUser();
+  const [items, setItems] = useState<IncomingMaterial[]>([]);
+  const [pagination, setPagination] = useState<Pagination>({
+    page: 1,
+    limit: 25,
+    totalItems: 0,
+    totalPages: 0,
+    hasNextPage: false,
+    hasPreviousPage: false,
+  });
+
+  const [search, setSearch] = useState("");
+  const [partNo, setPartNo] = useState("");
+  const [page, setPage] = useState(1);
+
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSavingIssue, setIsSavingIssue] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const loadInventory = useCallback(async () => {
+    setIsLoading(true);
+    setError("");
+
     try {
-      const parsed: unknown = JSON.parse(snapshot);
-      if (!Array.isArray(parsed)) throw new Error("Invalid master records");
-      const relevantRecords = parsed.filter((record): record is Record<string, unknown> =>
-        Boolean(record)
-        && typeof record === "object"
-        && (record.kind === "customer" || record.kind === "product" || record.kind === "service"));
-      if (!relevantRecords.every(isMasterOption)) throw new Error("Invalid master records");
-      return { records: relevantRecords.filter(isMasterOption), error: "" };
-    } catch {
-      return { records: [] as MasterOption[], error: "Saved location data has an invalid format. Contact a Super Admin." };
-    }
-  }, [snapshot]);
+      const params = new URLSearchParams({
+        page: String(page),
+        limit: "25",
+      });
 
-  const loadedParts = useMemo(() => {
-    if (partsSnapshot === partsStorageUnavailable) {
-      return { records: [] as Part[], error: "Location data is unavailable. Refresh the page and try again." };
-    }
-    try {
-      const parsed: unknown = JSON.parse(partsSnapshot);
-      if (!Array.isArray(parsed) || !parsed.every(isPart)) throw new Error("Invalid parts");
-      return { records: parsed, error: "" };
-    } catch {
-      return { records: [] as Part[], error: "Saved Parts data has an invalid format. Review the Parts list in Master." };
-    }
-  }, [partsSnapshot]);
-
-  const loadedStock = useMemo(() => {
-    if (stockSnapshot === incomingStorageUnavailable) {
-      return { records: [] as StockReceipt[], error: "Incoming stock data is unavailable. Check browser storage and try again." };
-    }
-    try {
-      const parsed: unknown = JSON.parse(stockSnapshot);
-      if (!Array.isArray(parsed) || !parsed.every(isStockReceipt)) throw new Error("Invalid incoming stock");
-      return { records: parsed, error: "" };
-    } catch {
-      return { records: [] as StockReceipt[], error: "Saved incoming stock has an invalid format. Review Incoming Material data." };
-    }
-  }, [stockSnapshot]);
-
-  const loadedOutgoing = useMemo(() => {
-    if (outgoingSnapshot === outgoingStorageUnavailable) {
-      return { records: [] as OutgoingShipment[], error: "Outgoing shipment data is unavailable. Check browser storage and try again." };
-    }
-    try {
-      const parsed: unknown = JSON.parse(outgoingSnapshot);
-      if (!Array.isArray(parsed) || !parsed.every(isOutgoingShipment)) throw new Error("Invalid outgoing shipments");
-      return { records: parsed, error: "" };
-    } catch {
-      return { records: [] as OutgoingShipment[], error: "Saved outgoing shipment data has an invalid format." };
-    }
-  }, [outgoingSnapshot]);
-
-  const customers = loaded.records.filter((record) => record.kind === "customer" && record.status === "Active");
-  const parts = loadedParts.records;
-  const selectedPart = parts.find((part) => part.id === selectedPartId);
-  const issuedSerials = new Set(loadedOutgoing.records.flatMap((shipment) => shipment.serialNumbers.map((serial) => serial.toLocaleLowerCase())));
-  const availableSerials = loadedStock.records.flatMap((receipt) =>
-    (receipt.serialNumbers ?? [])
-      .filter((serial) => !issuedSerials.has(serial.toLocaleLowerCase()))
-      .map((serial) => ({
-        serial,
-        partId: receipt.partId,
-        partNo: receipt.partNo,
-        itemName: receipt.itemName,
-        receivedDate: receipt.recvDate,
-        binLoc: receipt.binLoc,
-      })),
-  );
-  const selectedPartAvailableSerials = availableSerials.filter((unit) => unit.partId === selectedPartId);
-
-  async function saveOutgoing(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!canAdd) return;
-    const customer = customers.find((record) => record.id === selectedCustomerId);
-    if (!customer || !selectedPart) {
-      setActionError("Select a customer and Part No. before saving the outgoing shipment.");
-      return;
-    }
-    const formData = new FormData(event.currentTarget);
-    const qty = Number(formData.get("quantity"));
-    if (!Number.isSafeInteger(qty) || qty < 1) {
-      setActionError("Quantity must be a whole number greater than zero.");
-      return;
-    }
-    if (selectedSerials.length !== qty) {
-      setActionError(`Select exactly ${qty} available serial number${qty === 1 ? "" : "s"} to ship.`);
-      return;
-    }
-
-    let latestReceipts: StockReceipt[];
-    let latestShipments: OutgoingShipment[];
-    try {
-      const parsedReceipts: unknown = JSON.parse(getErpValue(incomingStorageKey) ?? "[]");
-      const parsedShipments: unknown = JSON.parse(getErpValue(outgoingStorageKey) ?? "[]");
-      if (!Array.isArray(parsedReceipts) || !parsedReceipts.every(isStockReceipt)
-        || !Array.isArray(parsedShipments) || !parsedShipments.every(isOutgoingShipment)) {
-        throw new Error("Invalid stock data");
+      if (search.trim()) {
+        params.set("search", search.trim());
       }
-      latestReceipts = parsedReceipts;
-      latestShipments = parsedShipments;
-    } catch {
-      setActionError("Could not verify available serial numbers. Review saved stock data and try again.");
-      return;
+
+      if (partNo.trim()) {
+        params.set("partNo", partNo.trim());
+      }
+
+      const response = await fetch(
+        `/api/outgoing-material/available?${params.toString()}`,
+        {
+          method: "GET",
+          cache: "no-store",
+        },
+      );
+
+      const result = await response.json() as ApiResponse;
+
+      if (!response.ok) {
+        throw new Error(result.error || "Unable to load available inventory.");
+      }
+
+      if (!Array.isArray(result.items) || !result.items.every(isIncomingMaterial)) {
+        throw new Error("The available inventory response has an invalid format.");
+      }
+
+      setItems(result.items);
+
+      setPagination(
+        result.pagination ?? {
+          page: 1,
+          limit: 50,
+          totalItems: 0,
+          totalPages: 0,
+          hasNextPage: false,
+          hasPreviousPage: false,
+        },
+      );
+    } catch (err) {
+      setItems([]);
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Something went wrong while loading inventory.",
+      );
+    } finally {
+      setIsLoading(false);
     }
-    const latestIssued = new Set(latestShipments.flatMap((shipment) => shipment.serialNumbers.map((serial) => serial.toLocaleLowerCase())));
-    const latestAvailable = new Set(latestReceipts
-      .filter((receipt) => receipt.partId === selectedPart.id)
-      .flatMap((receipt) => receipt.serialNumbers ?? [])
-      .filter((serial) => !latestIssued.has(serial.toLocaleLowerCase()))
-      .map((serial) => serial.toLocaleLowerCase()));
-    if (selectedSerials.some((serial) => !latestAvailable.has(serial.toLocaleLowerCase()))) {
-      setActionError("One or more selected components are no longer available. Refresh the selection and try again.");
-      return;
+  }, [page, search, partNo, refreshKey]);
+
+  useEffect(() => {
+    void loadInventory();
+  }, [loadInventory]);
+
+  function handleSearch(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPage(1);
+    setRefreshKey((current) => current + 1);
+  }
+
+  function handleClearFilters() {
+    setSearch("");
+    setPartNo("");
+    setPage(1);
+    setRefreshKey((current) => current + 1);
+  }
+
+  function refreshInventory() {
+    setRefreshKey((current) => current + 1);
+  }
+
+
+  const [selectedItems, setSelectedItems] = useState<IncomingMaterial[]>([]);
+  const [showIssueForm, setShowIssueForm] = useState(false);
+  const [generatedChallan, setGeneratedChallan] = useState<GeneratedDeliveryChallan | null>(null);
+  const [ticketNumberMode, setTicketNumberMode] = useState<TicketNumberMode>("single");
+  const [ticketNumbersBySerial, setTicketNumbersBySerial] = useState<Record<string, string>>({});
+
+  const [issueFields, setIssueFields] = useState<IssueFields>(initialIssueFields);
+
+function updateIssueField(
+  field: keyof typeof issueFields,
+  value: string
+) {
+  setError("");
+  setNotice("");
+  setIssueFields((current) => ({
+    ...current,
+    [field]: value,
+  }));
+}
+
+function updateItemTicketNumber(serialNumber: string, value: string) {
+  setError("");
+  setNotice("");
+  setTicketNumbersBySerial((current) => ({
+    ...current,
+    [serialNumber]: value,
+  }));
+}
+
+function getTicketNumberForItem(item: IncomingMaterial) {
+  return ticketNumberMode === "single"
+    ? issueFields.ticketNo.trim()
+    : (ticketNumbersBySerial[getSerialNumber(item)] ?? "").trim();
+}
+
+  // Sort serial numbers in natural numeric order
+const sortedItems = useMemo(() => {
+  return [...items].sort((a, b) =>
+    getSerialNumber(a).localeCompare(getSerialNumber(b), undefined, {
+      numeric: true,
+      sensitivity: "base",
+    })
+  );
+}, [items]);
+
+// Check whether an item is selected
+function isItemSelected(serialNumber: string) {
+  return selectedItems.some(
+    (item) => getSerialNumber(item) === serialNumber
+  );
+}
+
+// Select or unselect individual item
+function handleSelectItem(item: IncomingMaterial) {
+  setSelectedItems((current) => {
+    const exists = current.some(
+      (selected) => getSerialNumber(selected) === getSerialNumber(item)
+    );
+
+    if (exists) {
+      return current.filter(
+        (selected) => getSerialNumber(selected) !== getSerialNumber(item)
+      );
     }
 
-    const shipment: OutgoingShipment = {
-      id: crypto.randomUUID(),
-      customerId: customer.id,
-      customerName: customer.name,
-      partId: selectedPart.id,
-      partNo: selectedPart.partNo,
-      itemName: selectedPart.itemName,
-      quantity: qty,
-      serialNumbers: selectedSerials,
-      ticketOrProject: String(formData.get("rmaNumber")).trim(),
-      contactPerson: String(formData.get("contactPerson")).trim(),
-      contactPhone: String(formData.get("contactPhone")).trim(),
-      contactEmail: String(formData.get("contactEmail")).trim(),
-      address: String(formData.get("address")).trim(),
-      shippedDate: getTodayDate(),
-    };
-    try {
-      await setErpValue(outgoingStorageKey, JSON.stringify([shipment, ...latestShipments]));
-      window.dispatchEvent(new Event(outgoingChangedEvent));
-      setSelectedCustomerId("");
-      setSelectedPartId("");
-      setQuantity("");
-      setSelectedSerials([]);
-      setActionError("");
-      event.currentTarget.reset();
-    } catch {
-      setActionError("Outgoing shipment could not be saved to this location. Check your connection and try again.");
-    }
+    return [...current, item];
+  });
+}
+
+// Select all items on the current page
+function handleSelectAll(checked: boolean) {
+  if (checked) {
+    setSelectedItems((current) => {
+      const merged = new Map(
+        current.map((item) => [getSerialNumber(item), item])
+      );
+
+      sortedItems.forEach((item) => {
+        merged.set(getSerialNumber(item), item);
+      });
+
+      return Array.from(merged.values());
+    });
+  } else {
+    const currentPageSerials = new Set(
+      sortedItems.map(getSerialNumber)
+    );
+
+    setSelectedItems((current) =>
+      current.filter(
+        (item) => !currentPageSerials.has(getSerialNumber(item))
+      )
+    );
   }
+}
+
+function handleAddToIssue() {
+  if (!canAdd) return;
+  if (selectedItems.length === 0) {
+    setError("Please select at least one serial number.");
+    return;
+  }
+
+  setError("");
+  setNotice("");
+  setShowIssueForm(true);
+}
+
+async function saveIssueMaterial(event: React.FormEvent<HTMLFormElement>) {
+  event.preventDefault();
+  if (!canAdd || isSavingIssue) return;
+  setError("");
+  setNotice("");
+
+  const assetOwners = selectedItems.map((item) => item.assetOwnerName.trim());
+  const boxesText = issueFields.numberOfBoxes.trim();
+  const weightText = issueFields.weightKg.trim();
+  const numberOfBoxes = boxesText ? Number(boxesText) : undefined;
+  const weightKg = weightText ? Number(weightText) : undefined;
+
+  if (selectedItems.length === 0) {
+    setError("Please select at least one inventory item.");
+    return;
+  }
+  if (assetOwners.some((owner) => !owner) || new Set(assetOwners).size !== 1) {
+    setError("Selected items must belong to the same Asset Owner.");
+    return;
+  }
+  if (ticketNumberMode === "single" && !issueFields.ticketNo.trim()) {
+    setError("Enter a ticket number for this DC.");
+    return;
+  }
+  if (!issueFields.projectName.trim() || !issueFields.address.trim()
+    || !issueFields.contactName.trim() || !issueFields.contactNumber.trim()
+    || !issueFields.gstNumber.trim() || !user?.email) {
+    setError("Complete the customer, issue, and delivery details before saving.");
+    return;
+  }
+  if (ticketNumberMode === "multiple"
+    && selectedItems.some((item) => !getTicketNumberForItem(item))) {
+    setError("Enter a ticket number for every selected item.");
+    return;
+  }
+  if (boxesText && (!Number.isSafeInteger(numberOfBoxes) || (numberOfBoxes ?? 0) < 1)) {
+    setError("Number of Boxes must be a positive whole number.");
+    return;
+  }
+  if (weightText && (!Number.isFinite(weightKg) || (weightKg ?? 0) <= 0)) {
+    setError("Weight must be greater than zero.");
+    return;
+  }
+
+  setIsSavingIssue(true);
+  try {
+    const outgoingItems = createOutgoingItems(selectedItems, getTicketNumberForItem);
+    const totalQuantity = outgoingItems.reduce((total, item) => total + item.quantity, 0);
+    const totalAmount = Number(outgoingItems.reduce((total, item) => total + item.amount, 0).toFixed(2));
+    const storedOutgoing = getErpValue(OUTGOING_STORAGE_KEY);
+    const existingRecords: unknown = JSON.parse(storedOutgoing ?? "[]");
+    if (!Array.isArray(existingRecords) || !existingRecords.every(isRecord)) {
+      throw new Error("Saved outgoing material data has an invalid format. Reload before saving.");
+    }
+
+    const dcDate = today();
+    const dcNo = getNextMonthlyDcNumber(existingRecords, dcDate);
+    const outgoingTicketNumbers = new Map<string, string>();
+    for (const item of selectedItems) {
+      const ticketNo = getTicketNumberForItem(item);
+      const normalizedTicketNo = ticketNo.toLocaleLowerCase();
+      if (!outgoingTicketNumbers.has(normalizedTicketNo)) {
+        outgoingTicketNumbers.set(normalizedTicketNo, ticketNo);
+      }
+    }
+    const timestamp = new Date().toISOString();
+    const outgoingRecord: OutgoingMaterial = {
+      id: createErpObjectId(),
+      outgoingTicketNo: [...outgoingTicketNumbers.values()].join(", "),
+      project: issueFields.projectName.trim(),
+      issueDate: dcDate,
+      issuedTo: issueFields.contactName.trim(),
+      contactNumber: issueFields.contactNumber.trim(),
+      gstNumber: issueFields.gstNumber.trim(),
+      dcNo,
+      dcDate,
+      courier: issueFields.courierName.trim(),
+      awb: issueFields.awbNumber.trim(),
+      totalItems: outgoingItems.length,
+      totalQuantity,
+      totalAmount,
+      remarks: issueFields.remarks.trim(),
+      items: outgoingItems,
+      createdBy: user.email,
+      locationId: initialLocation,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      address: issueFields.address.trim(),
+      ...(numberOfBoxes !== undefined ? { numberOfBoxes } : {}),
+      ...(weightKg !== undefined ? { weightKg } : {}),
+    };
+    const repairStatuses = new Map(
+      selectedItems.map((item) => [`${item.id}:${item.partId}`, item.inwPartStatus]),
+    );
+    const challan: GeneratedDeliveryChallan = {
+      record: outgoingRecord,
+      preparedBy: user.name,
+      lines: createDeliveryChallanLines(
+        outgoingItems,
+        (item) => repairStatuses.get(`${item.inwardId}:${item.partId}`),
+      ),
+    };
+
+    await setErpValue(OUTGOING_STORAGE_KEY, JSON.stringify([outgoingRecord, ...existingRecords]));
+    window.dispatchEvent(new Event(OUTGOING_UPDATED_EVENT));
+    setGeneratedChallan(challan);
+    setSelectedItems([]);
+    setTicketNumberMode("single");
+    setTicketNumbersBySerial({});
+    setIssueFields(initialIssueFields());
+    setShowIssueForm(false);
+    setPage(1);
+    setRefreshKey((current) => current + 1);
+    setNotice("Issue material was saved successfully.");
+  } catch (caught) {
+    setError(caught instanceof Error ? caught.message : "Issue material could not be saved.");
+  } finally {
+    setIsSavingIssue(false);
+  }
+}
 
   return (
     <main className="dashboard-shell">
       <aside className="sidebar">
         <Link href="/" className="sidebar-brand" aria-label="Aspire ERP home">
-          <Image src="/aspire-logo.png" alt="Aspire Infocom Technology" width={768} height={768} className="sidebar-logo" priority />
+          <Image
+            src="/aspire-logo.png"
+            alt="Aspire Infocom Technology"
+            width={768}
+            height={768}
+            className="sidebar-logo"
+            priority
+          />
         </Link>
+
         <div className="workspace-switcher">
           <span className="workspace-avatar">A</span>
-          <span className="workspace-name"><b>Aspire Infocom</b><small>Enterprise workspace</small></span>
+          <span className="workspace-name">
+            <b>Aspire Infocom</b>
+            <small>Enterprise workspace</small>
+          </span>
           <span className="workspace-chevron" aria-hidden="true">⌄</span>
         </div>
+
         <span className="sidebar-section-label">WORKSPACE</span>
+
         <nav className="sidebar-nav" aria-label="Main navigation">
           <details className="sidebar-nav-group">
-            <summary className="nav-item" data-label="Master"><span className="nav-icon" aria-hidden="true">▦</span>Master<span className="nav-group-chevron" aria-hidden="true">⌄</span></summary>
+            <summary className="nav-item" data-label="Master">
+              <span className="nav-icon" aria-hidden="true">▦</span>
+              Master
+              <span className="nav-group-chevron" aria-hidden="true">⌄</span>
+            </summary>
+
             <div className="sidebar-subnav" aria-label="Master submenu">
-              <Link className="nav-subitem" href="/masters/resources" data-label="Add Resource"><span aria-hidden="true">＋</span>Add Resource</Link>
-              <Link className="nav-subitem" href="/masters/customers" data-label="Add Customer"><span aria-hidden="true">＋</span>Add Customer</Link>
-              <Link className="nav-subitem" href="/masters/parts" data-label="Parts"><span aria-hidden="true">▤</span>Parts</Link>
-              <Link className="nav-subitem" href="/masters/part-numbers" data-label="Part No."><span aria-hidden="true">#</span>Part No.</Link>
-              <Link className="nav-subitem" href="/masters/order-part-numbers" data-label="Order Part No."><span aria-hidden="true">≡</span>Order Part No.</Link>
-              <Link className="nav-subitem" href="/masters/asset-owners" data-label="Asset Owner Name"><span aria-hidden="true">♙</span>Asset Owner Name</Link>
-              <Link className="nav-subitem" href="/masters/hardware-categories" data-label="Hardware Category"><span aria-hidden="true">▦</span>Hardware Category</Link>
-              <Link className="nav-subitem" href="/masters/item-names" data-label="Item Name"><span aria-hidden="true">▧</span>Item Name</Link>
-              <Link className="nav-subitem" href="/masters/inventory-categories" data-label="Inventory Category"><span aria-hidden="true">▦</span>Inventory Category</Link>
-              <Link className="nav-subitem" href="/masters/warehouse-columns" data-label="Warehouse Columns"><span aria-hidden="true">▤</span>Warehouse Columns</Link>
-              <Link className="nav-subitem" href="/masters/incoming-part-statuses" data-label="Incoming Part Status"><span aria-hidden="true">✓</span>Incoming Part Status</Link>
-              <Link className="nav-subitem" href="/masters/item-names" data-label="Item Name"><span aria-hidden="true">▧</span>Item Name</Link>
+              <Link className="nav-subitem" href="/masters/resources">
+                <span>＋</span>Add Resource
+              </Link>
+              <Link className="nav-subitem" href="/masters/customers">
+                <span>＋</span>Add Customer
+              </Link>
+              <Link className="nav-subitem" href="/masters/parts">
+                <span>▤</span>Parts
+              </Link>
+              <Link className="nav-subitem" href="/masters/part-numbers">
+                <span>#</span>Part No.
+              </Link>
+              <Link className="nav-subitem" href="/masters/order-part-numbers">
+                <span>≡</span>Order Part No.
+              </Link>
+              <Link className="nav-subitem" href="/masters/asset-owners">
+                <span>♙</span>Asset Owner Name
+              </Link>
+              <Link className="nav-subitem" href="/masters/hardware-categories">
+                <span>▦</span>Hardware Category
+              </Link>
+              <Link className="nav-subitem" href="/masters/item-names">
+                <span>▧</span>Item Name
+              </Link>
+              <Link className="nav-subitem" href="/masters/inventory-categories">
+                <span>▦</span>Inventory Category
+              </Link>
+              <Link className="nav-subitem" href="/masters/warehouse-columns">
+                <span>▤</span>Warehouse Columns
+              </Link>
+              <Link className="nav-subitem" href="/masters/incoming-part-statuses">
+                <span>✓</span>Incoming Part Status
+              </Link>
             </div>
           </details>
+
           <details className="sidebar-nav-group">
-            <summary className="nav-item" data-label="Inword"><span className="nav-icon" aria-hidden="true">▤</span>Inword<span className="nav-group-chevron" aria-hidden="true">⌄</span></summary>
+            <summary className="nav-item" data-label="Inword">
+              <span className="nav-icon" aria-hidden="true">▤</span>
+              Inword
+              <span className="nav-group-chevron" aria-hidden="true">⌄</span>
+            </summary>
+
             <div className="sidebar-subnav" aria-label="Inword submenu">
-              <Link className="nav-subitem" href="/incoming-from-ir" data-label="Incoming from IR"><span aria-hidden="true">↘</span>Incoming from IR</Link>
-              <Link className="nav-subitem" href="/incoming-material" data-label="Incoming Material"><span aria-hidden="true">▣</span>Incoming Material</Link>
+              <Link className="nav-subitem" href="/incoming-material">
+                <span>▣</span>Incoming Material
+              </Link>
             </div>
           </details>
+
           <details className="sidebar-nav-group" open>
-            <summary className="nav-item active" data-label="Outword" aria-current="page"><span className="nav-icon" aria-hidden="true">▧</span>Outword<span className="nav-group-chevron" aria-hidden="true">⌄</span></summary>
+            <summary className="nav-item active" data-label="Outword" aria-current="page">
+              <span className="nav-icon" aria-hidden="true">▧</span>
+              Outword
+              <span className="nav-group-chevron" aria-hidden="true">⌄</span>
+            </summary>
+
             <div className="sidebar-subnav" aria-label="Outword submenu">
-              <Link className="nav-subitem active" href="/outgoing-customer-hardware" data-label="Outgoing customer hardware" aria-current="page"><span aria-hidden="true">↗</span>Outgoing customer hardware</Link>
-              <Link className="nav-subitem" href="/shipment-details" data-label="Shipment details"><span aria-hidden="true">▤</span>Shipment details</Link>
-              <Link className="nav-subitem" href="/delivery-details" data-label="Delivery details"><span aria-hidden="true">▣</span>Delivery details</Link>
+              <Link
+                className="nav-subitem active"
+                href="/outgoing-customer-hardware"
+                aria-current="page"
+              >
+                <span>↗</span>Outgoing customer hardware
+              </Link>
+              <Link
+                className="nav-subitem"
+                href="/outgoing-customer-hardware/download-dc"
+              >
+                <span>⇩</span>Download DC
+              </Link>
             </div>
           </details>
-          <Link className="nav-item" href="/dashboard#overview" data-label="MIS"><span className="nav-icon" aria-hidden="true">▥</span>MIS</Link>
+
+          <details className="sidebar-nav-group">
+            <summary className="nav-item" data-label="MIS"><span className="nav-icon" aria-hidden="true">▥</span>MIS<span className="nav-group-chevron" aria-hidden="true">⌄</span></summary>
+            <div className="sidebar-subnav" aria-label="MIS submenu">
+              <Link className="nav-subitem" href="/reports">Report</Link>
+            </div>
+          </details>
         </nav>
       </aside>
 
       <section className="dashboard-main">
-        <header className="topbar">
-          <div className="breadcrumb"><span>Workspace</span><span>/</span><span>Outword</span><span>/</span><b>Outgoing customer hardware</b></div>
-          <div className="topbar-actions"><span className="topbar-avatar">AK</span></div>
-        </header>
+      <header className="topbar">
+        <div className="breadcrumb">
+          <span>Workspace</span>
+          <span>/</span>
+          <span>Outword</span>
+          <span>/</span>
+          <b>{showIssueForm ? "Issue Material" : "Outgoing Hardware Material"}</b>
+        </div>
 
-        <div className="dashboard-content outgoing-content">
-          <div className="incoming-heading">
-            <div><span className="eyebrow">OUTWORD</span><h1>Outgoing customer hardware</h1><p>Record customer, part number, quantity, and contact details for outgoing hardware.</p></div>
-          </div>
-          {(loaded.error || loadedParts.error || loadedStock.error || loadedOutgoing.error || actionError) && (
-            <div className="storage-notice" role="alert">{actionError || loaded.error || loadedParts.error || loadedStock.error || loadedOutgoing.error}</div>
-          )}
-          <section className="panel incoming-panel outgoing-panel" aria-labelledby="outgoing-details-title">
-            <div className="incoming-panel-heading">
-              <span className="incoming-panel-icon" aria-hidden="true">↗</span>
-              <div><h2 id="outgoing-details-title">Outgoing details</h2><p>Select a customer, part, and the specific available serial numbers to ship.</p></div>
-            </div>
-            {canAdd && <form className="outgoing-form" onSubmit={saveOutgoing}>
-              <div className="incoming-fields outgoing-fields">
-              <SearchableSelect
-                name="customer"
-                label="Customer"
-                options={customers.map((customer) => ({ value: customer.id, label: customer.name }))}
-                value={selectedCustomerId}
-                onValueChange={(value) => { setSelectedCustomerId(value); setActionError(""); }}
-                disabled={loaded.error !== "" || customers.length === 0}
-                hint={customers.length === 0 && !loaded.error ? <>No active customers — <Link href="/masters/customers">add a customer in Masters</Link>.</> : undefined}
+        <div className="topbar-actions">
+          <span className="topbar-avatar">AK</span>
+        </div>
+      </header>
+
+  <div className="dashboard-content incoming-material-content incoming-material-workspace outgoing-material-workspace">
+
+    <div className="incoming-page-titlebar">
+      <h1>{showIssueForm ? "Issue Material" : "Outgoing Hardware Material"}</h1>
+
+      {!showIssueForm && (
+        <span className="incoming-saved-count" aria-live="polite">
+          {isLoading
+            ? "Loading available inventory..."
+            : `Showing ${items.length} of ${pagination.totalItems} available item(s)`}
+        </span>
+      )}
+    </div>
+
+    {(error || notice) && (
+      <div
+        className={`incoming-side-alert ${error ? "is-error" : "is-success"}`}
+        role={error ? "alert" : "status"}
+      >
+        {error || notice}
+      </div>
+    )}
+
+    {/* ================= INVENTORY SCREEN ================= */}
+
+    {!showIssueForm && (
+      <section className="incoming-common-panel" aria-label="Available inventory">
+
+        <div className="incoming-common-grid outgoing-filter-grid">
+          <form
+            onSubmit={handleSearch}
+            className="outgoing-search-form"
+            style={{ display: "contents" }}
+          >
+            <label>
+              <span>Search Inventory</span>
+              <input
+                type="search"
+                placeholder="Search Part No., Serial No., Item Name..."
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
               />
-              <SearchableSelect
-                name="partNo"
-                label="Part No."
-                options={parts.map((part) => ({ value: part.id, label: `${part.partNo} — ${part.itemName}` }))}
-                value={selectedPartId}
-                onValueChange={(value) => { setSelectedPartId(value); setSelectedSerials([]); setQuantity(""); setActionError(""); }}
-                disabled={loadedParts.error !== "" || parts.length === 0}
-                hint={parts.length === 0 && !loadedParts.error ? <>No saved parts — <Link href="/masters/parts">add a part in Masters</Link>.</> : undefined}
+            </label>
+
+            <label>
+              <span>Filter by Part No.</span>
+              <input
+                type="text"
+                placeholder="Enter Part No."
+                value={partNo}
+                onChange={(event) => setPartNo(event.target.value)}
               />
-              <label className="form-field" htmlFor="outgoing-quantity">
-                <span>Quantity <b>*</b></span>
-                <input id="outgoing-quantity" name="quantity" type="number" min="1" max={selectedPartAvailableSerials.length || undefined} step="1" value={quantity} onChange={(event) => {
-                  setQuantity(event.target.value);
-                  setSelectedSerials([]);
-                  setActionError("");
-                }} placeholder="Enter quantity" required />
-              </label>
-              <label className="form-field" htmlFor="outgoing-rma">
-                <span>Ticket No / Project Name. <b>*</b></span>
-                <input id="outgoing-rma" name="rmaNumber" placeholder="Enter RMA number" maxLength={50} required />
-              </label>
-              <label className="form-field" htmlFor="outgoing-contact-person">
-                <span>Contact person</span>
-                <input id="outgoing-contact-person" name="contactPerson" placeholder="Enter contact person" maxLength={100} />
-              </label>
-              <label className="form-field" htmlFor="outgoing-contact-phone">
-                <span>Contact phone</span>
-                <input id="outgoing-contact-phone" name="contactPhone" type="tel" placeholder="Enter contact phone" maxLength={30} />
-              </label>
-              <label className="form-field" htmlFor="outgoing-contact-email">
-                <span>Contact email</span>
-                <input id="outgoing-contact-email" name="contactEmail" type="email" placeholder="Enter contact email" maxLength={150} />
-              </label>
-              <label className="form-field outgoing-address-field" htmlFor="outgoing-address">
-                <span>Address</span>
-                <textarea id="outgoing-address" name="address" placeholder="Enter address" maxLength={300} rows={3} />
-              </label>
-              </div>
-              {selectedPartId && (
-                <section className="outgoing-serial-picker" aria-label="Available component serial numbers">
-                  <div className="outgoing-serial-picker-heading">
-                    <strong>Available components{selectedPart ? ` — ${selectedPart.partNo}` : ""}</strong>
-                    <span>{selectedSerials.length}{quantity ? ` / ${quantity}` : ""} selected · {selectedPartAvailableSerials.length} available</span>
-                  </div>
-                  {selectedPartAvailableSerials.length === 0
-                    ? <p className="outgoing-no-serials">No serial-tracked components are available for this part. Receive and register component serial numbers in Incoming Material first.</p>
-                    : <div className="outgoing-serial-list">
-                      {selectedPartAvailableSerials.map((unit) => {
-                        const checked = selectedSerials.includes(unit.serial);
-                        const requestedQuantity = Number(quantity);
-                        const selectionLimitReached = Number.isSafeInteger(requestedQuantity)
-                          && requestedQuantity > 0
-                          && selectedSerials.length >= requestedQuantity
-                          && !checked;
-                        return (
-                          <label className={`outgoing-serial-option${checked ? " selected" : ""}`} key={unit.serial}>
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              disabled={selectionLimitReached}
-                              onChange={(event) => {
-                                setSelectedSerials((current) => event.target.checked
-                                  ? [...current, unit.serial]
-                                  : current.filter((serial) => serial !== unit.serial));
-                                setActionError("");
-                              }}
-                            />
-                            <span><strong>{unit.serial}</strong><small>{unit.itemName} · Received {unit.receivedDate} · Bin {unit.binLoc}</small></span>
-                          </label>
-                        );
-                      })}
-                    </div>}
-                </section>
-              )}
-              <div className="outgoing-form-actions">
-                <button className="save-entry" type="submit" disabled={Boolean(loaded.error || loadedParts.error || loadedStock.error || loadedOutgoing.error)}>
-                  Ship selected components
-                </button>
-              </div>
-            </form>}
-          </section>
-          <section className="panel outgoing-shipment-panel" aria-labelledby="outgoing-shipment-list-title">
-            <div className="incoming-panel-heading">
-              <span className="incoming-panel-icon" aria-hidden="true">▤</span>
-              <div><h2 id="outgoing-shipment-list-title">Shipped components</h2><p>{loadedOutgoing.records.length} shipment records. Shipped serials are no longer available for selection.</p></div>
+            </label>
+
+            <div className="incoming-workflow-toolbar">
+              <button type="submit" className="account-action income-action" disabled={isLoading}>
+                Search
+              </button>
+
+              <button type="button" className="account-action income-action" onClick={handleClearFilters}>
+                Clear
+              </button>
+
+              <button type="button" className="account-action income-action" onClick={refreshInventory} disabled={isLoading}>
+                Refresh
+              </button>
             </div>
-            <div className="orders-table-wrap">
-              <table className="orders-table outgoing-shipment-table">
-                <thead><tr><th>SHIP DATE</th><th>CUSTOMER</th><th>PART NO.</th><th>ITEM</th><th>SERIAL NUMBERS</th><th>QTY</th><th>TICKET / PROJECT</th></tr></thead>
-                <tbody>{loadedOutgoing.records.map((shipment) => (
-                  <tr key={shipment.id}>
-                    <td>{shipment.shippedDate}</td>
-                    <td>{shipment.customerName}</td>
-                    <td className="part-number">{shipment.partNo}</td>
-                    <td>{shipment.itemName}</td>
-                    <td>{shipment.serialNumbers.join(", ")}</td>
-                    <td>{shipment.quantity}</td>
-                    <td>{shipment.ticketOrProject}</td>
+          </form>
+        </div>
+
+        <div className="incoming-preview-scroll">
+          <table className="incoming-preview-table">
+            <thead>
+              <tr>
+                <th>
+                  <input
+                    type="checkbox"
+                    checked={sortedItems.length > 0 && sortedItems.every((item) => isItemSelected(getSerialNumber(item)))}
+                    onChange={(event) => handleSelectAll(event.target.checked)}
+                  />
+                </th>
+                <th>INDEX</th>
+                <th>SERIAL NUMBER</th>
+                <th>RECV DATE</th>
+                <th>RECV FROM</th>
+                <th>INWARD TICKET NO.</th>
+                <th>PROJECT NAME</th>
+                <th>ITEM NAME</th>
+                <th>ORDERING PART NO.</th>
+                <th>PART NO.</th>
+                <th>DESCRIPTION</th>
+                <th>PRICE</th>
+                <th>BIN LOC</th>
+                <th>REMARK</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {isLoading ? (
+                <tr><td colSpan={14} style={{ textAlign: "center", padding: "30px" }}>Loading inventory...</td></tr>
+              ) : error ? (
+                <tr><td colSpan={14} style={{ textAlign: "center", padding: "30px" }}>Unable to load inventory.</td></tr>
+              ) : sortedItems.length === 0 ? (
+                <tr><td colSpan={14} style={{ textAlign: "center", padding: "30px" }}>No available inventory found.</td></tr>
+              ) : (
+                sortedItems.map((item, index) => (
+                  <tr key={`${getSerialNumber(item)}-${index}`}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        checked={isItemSelected(getSerialNumber(item))}
+                        onChange={() => handleSelectItem(item)}
+                      />
+                    </td>
+                    <td>{(page - 1) * pagination.limit + index + 1}</td>
+                    <td><strong>{getSerialNumber(item) || "—"}</strong></td>
+                    <td>{item.recvDate || "—"}</td>
+                    <td>{item.recvFrom || "—"}</td>
+                    <td>{item.inwTicketNo || "—"}</td>
+                    <td>{item.project || "—"}</td>
+                    <td>{item.itemName || "—"}</td>
+                    <td>{item.orderingPartNo || "—"}</td>
+                    <td>{item.partNo || "—"}</td>
+                    <td>{item.itemDescription || "—"}</td>
+                    <td>{item.unitRate ?? "—"}</td>
+                    <td>{item.binLoc || "—"}</td>
+                    <td>{item.remarks || "—"}</td>
                   </tr>
-                ))}</tbody>
-              </table>
-              {loadedOutgoing.records.length === 0 && <div className="transactions-empty"><strong>No components shipped yet</strong><p>Saved shipments will appear here with their unique serial numbers.</p></div>}
-            </div>
-          </section>
-          <footer className="dashboard-footer"><span>© 2026 Aspire Infocom Technology</span><span>All systems operational <i /></span></footer>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="incoming-workflow-toolbar outgoing-pagination">
+          <span className="outgoing-pagination-status">
+            Page {pagination.page} of {Math.max(pagination.totalPages, 1)}
+            <span className="outgoing-selected-count">{selectedItems.length} selected item(s)</span>
+          </span>
+
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="account-action income-action"
+              disabled={!pagination.hasPreviousPage || isLoading}
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+            >
+              Previous
+            </button>
+
+            <button
+              type="button"
+              className="account-action income-action"
+              disabled={!pagination.hasNextPage || isLoading}
+              onClick={() => setPage((current) => current + 1)}
+            >
+              Next
+            </button>
+
+            <button
+              type="button"
+              className="account-action income-action"
+              disabled={!canAdd || selectedItems.length === 0}
+              onClick={handleAddToIssue}
+            >
+              Add to Issue Material →
+            </button>
+          </div>
         </div>
       </section>
+    )}
+
+    {/* ================= ISSUE MATERIAL FORM ================= */}
+
+    {showIssueForm && (
+  <form
+    className="incoming-batch-form"
+    onSubmit={saveIssueMaterial}
+  >
+    <section
+      className="incoming-common-panel"
+      aria-label="Outgoing material details"
+    >
+      <div className="incoming-common-grid">
+
+  
+
+         <fieldset className="incoming-mode-panel ">
+          <legend>Ticket Type</legend>
+          <label>
+            <input
+              type="radio"
+              name="outgoing-ticket-number-mode"
+              checked={ticketNumberMode === "single"}
+              onChange={() => setTicketNumberMode("single")}
+            />
+            One ticket for this DC
+          </label>
+          <label>
+            <input
+              type="radio"
+              name="outgoing-ticket-number-mode"
+              checked={ticketNumberMode === "multiple"}
+              onChange={() => setTicketNumberMode("multiple")}
+            />
+            Ticket per item
+          </label>
+        </fieldset>
+        {ticketNumberMode === "single" && (
+          <label>
+            <span>Ticket No. *</span>
+            <input
+              value={issueFields.ticketNo}
+              onChange={(event) => updateIssueField("ticketNo", event.target.value)}
+              placeholder="Enter ticket number"
+              maxLength={80}
+              required
+            />
+          </label>
+        )}
+        <label>
+          <span>Project Name *</span>
+          <input
+            value={issueFields.projectName}
+            onChange={(event) =>
+              updateIssueField("projectName", event.target.value)
+            }
+            placeholder="Enter project name"
+            maxLength={150}
+            required
+          />
+        </label>
+
+      
+        <label className="incoming-full-width">
+          <span>Address *</span>
+          <input
+            value={issueFields.address}
+            onChange={(event) =>
+              updateIssueField("address", event.target.value)
+            }
+            placeholder="Enter delivery address"
+            
+            maxLength={500}
+            required
+          />
+        </label>
+
+        <label>
+          <span>Issued To *</span>
+          <input
+            value={issueFields.contactName}
+            onChange={(event) =>
+              updateIssueField("contactName", event.target.value)
+            }
+            placeholder="Enter contact name"
+            maxLength={100}
+            required
+          />
+        </label>
+
+        <label>
+          <span>Contact Number *</span>
+          <input
+            type="tel"
+            value={issueFields.contactNumber}
+            onChange={(event) =>
+              updateIssueField("contactNumber", event.target.value)
+            }
+            placeholder="Enter contact number"
+            maxLength={20}
+            required
+          />
+        </label>
+        <label>
+          <span>GST/TAX NUMBER*</span>
+          <input
+           
+            value={issueFields.gstNumber}
+            onChange={(event) =>
+              updateIssueField("gstNumber", event.target.value)
+            }
+            placeholder="Enter GST/TAX number"
+            required
+          />
+        </label>
+        <label>
+          <span>Courier Name </span>
+          <input
+            value={issueFields.courierName}
+            onChange={(event) =>
+              updateIssueField("courierName", event.target.value)
+            }
+            placeholder="Enter courier name"
+            maxLength={100}
+            
+          />
+        </label>
+
+        <label>
+          <span>AWB Number </span>
+          <input
+            value={issueFields.awbNumber}
+            onChange={(event) =>
+              updateIssueField("awbNumber", event.target.value)
+            }
+            placeholder="Enter AWB number"
+            maxLength={80}
+            
+          />
+        </label>
+
+        <label>
+          <span>Number of Boxes </span>
+          <input
+            type="number"
+            min="1"
+            step="1"
+            value={issueFields.numberOfBoxes}
+            onChange={(event) =>
+              updateIssueField("numberOfBoxes", event.target.value)
+            }
+            placeholder="Enter number of boxes"
+            
+          />
+        </label>
+
+        <label>
+          <span>Weight (kg)</span>
+          <input
+            type="number"
+            min="0.01"
+            step="any"
+            value={issueFields.weightKg}
+            onChange={(event) =>
+              updateIssueField("weightKg", event.target.value)
+            }
+            placeholder="Enter Weight"
+          />
+        </label>
+
+        <label className="incoming-full-width">
+          <span>Remarks</span>
+          <input
+            value={issueFields.remarks}
+            onChange={(event) => updateIssueField("remarks", event.target.value)}
+            maxLength={500}
+          />
+        </label>
+      
+
+        
+
+      </div>
+
+      {/* Selected inventory */}
+      <div className="incoming-preview-status">
+        Selected Inventory: {selectedItems.length} item(s)
+      </div>
+
+      <div className="incoming-preview-scroll">
+        <table className="incoming-preview-table">
+          <thead>
+            <tr>
+              <th>INDEX</th>
+                <th>SERIAL NUMBER</th>
+                {ticketNumberMode === "multiple" && <th>TICKET NO. *</th>}
+                <th>RECV DATE</th>
+                <th>RECV FROM</th>
+                <th>INWARD TICKET NO.</th>
+                <th>PROJECT NAME</th>
+                <th>ITEM NAME</th>
+                <th>ORDERING PART NO.</th>
+                <th>PART NO.</th>
+                <th>DESCRIPTION</th>
+                <th>PRICE</th>
+                <th>BIN LOC</th>
+                <th>REMARK</th>
+                <th>Action</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            {selectedItems.map((item, index) => (
+
+              
+              <tr key={getSerialNumber(item)}>
+                <td>{index + 1}</td>
+                <td>{getSerialNumber(item)}</td>
+                    {ticketNumberMode === "multiple" && (
+                      <td>
+                        <input
+                          className="outgoing-row-ticket-input"
+                          value={ticketNumbersBySerial[getSerialNumber(item)] ?? ""}
+                          onChange={(event) => updateItemTicketNumber(getSerialNumber(item), event.target.value)}
+                          placeholder="Enter ticket no."
+                          aria-label={`Ticket number for ${getSerialNumber(item)}`}
+                          maxLength={80}
+                          required
+                        />
+                      </td>
+                    )}
+                    <td>{item.recvDate || "—"}</td>
+                    <td>{item.recvFrom || "—"}</td>
+                    <td>{item.inwTicketNo || "—"}</td>
+                    <td>{item.project || "—"}</td>
+                    <td>{item.itemName || "—"}</td>
+                    <td>{item.orderingPartNo || "—"}</td>
+                    <td>{item.partNo || "—"}</td>
+                    <td>{item.itemDescription || "—"}</td>
+                    <td>{item.unitRate ?? "—"}</td>
+                    <td>{item.binLoc || "—"}</td>
+                    <td>{item.remarks || "—"}</td>
+                
+               
+                <td>
+                <button
+                  type="button"
+                  className="outgoing-remove-text"
+                  onClick={() => handleSelectItem(item)}
+                >
+                  Remove
+                </button>
+              </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="incoming-workflow-toolbar outgoing-issue-actions">
+      
+        <button
+          type="button"
+          className="account-action"
+          onClick={() => setShowIssueForm(false)}
+        >
+          Back to Inventory
+        </button>
+
+        <button
+          type="submit"
+          className="save-entry"
+          disabled={!canAdd || isSavingIssue || selectedItems.length === 0}
+        >
+          {isSavingIssue ? "Saving…" : "GENERATE DC"}
+        </button>
+      </div>
+    </section>
+  </form>
+)}
+
+    {generatedChallan && (
+      <div className="dc-preview-backdrop">
+        <section
+          className="dc-preview-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="dc-preview-heading"
+        >
+          <div className="dc-preview-toolbar">
+            <h2 id="dc-preview-heading">Delivery Challan Preview</h2>
+            <div>
+              <button type="button" className="dc-preview-print" onClick={() => window.print()}>
+                Print DC
+              </button>
+              <button type="button" className="dc-preview-close" onClick={() => setGeneratedChallan(null)}>
+                Close
+              </button>
+            </div>
+          </div>
+
+          <DeliveryChallanDocument
+            record={generatedChallan.record}
+            preparedBy={generatedChallan.preparedBy}
+            lines={generatedChallan.lines}
+          />
+        </section>
+      </div>
+    )}
+
+    <footer className="dashboard-footer">
+      <span>© 2026 Aspire Infocom Technology</span>
+      <span>All systems operational <i /></span>
+    </footer>
+
+  </div>
+</section>
     </main>
   );
 }

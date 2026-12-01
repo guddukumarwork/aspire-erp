@@ -12,7 +12,7 @@ import {
   type ItemKind,
   type MasterRecord,
   type MasterStatus,
-} from "@/models/masters";
+} from "@/features/masters/models/masters";
 
 type MasterSection = "customers" | "items";
 type MasterDraft = Record<string, string>;
@@ -374,10 +374,6 @@ export function MastersWorkspace({ customerFocus = false }: { customerFocus?: bo
                 <span className="nav-group-chevron" aria-hidden="true">⌄</span>
               </summary>
               <div className="sidebar-subnav" aria-label="Inword submenu">
-                <Link className="nav-subitem" href="/incoming-from-ir" data-label="Incoming from IR">
-                  <span aria-hidden="true">↘</span>
-                  Incoming from IR
-                </Link>
                 <Link className="nav-subitem" href="/incoming-material" data-label="Incoming Material"><span aria-hidden="true">▣</span>Incoming Material</Link>
               </div>
             </details>
@@ -390,8 +386,6 @@ export function MastersWorkspace({ customerFocus = false }: { customerFocus?: bo
               </summary>
               <div className="sidebar-subnav" aria-label="Outword submenu">
                 <Link className="nav-subitem" href="/outgoing-customer-hardware" data-label="Outgoing customer hardware"><span aria-hidden="true">↗</span>Outgoing customer hardware</Link>
-                <Link className="nav-subitem" href="/shipment-details" data-label="Shipment details"><span aria-hidden="true">▤</span>Shipment details</Link>
-                <Link className="nav-subitem" href="/delivery-details" data-label="Delivery details"><span aria-hidden="true">▣</span>Delivery details</Link>
               </div>
             </details>
           ) : (

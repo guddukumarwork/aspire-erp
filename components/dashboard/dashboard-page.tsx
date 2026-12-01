@@ -9,7 +9,7 @@ import { useErpUser } from "@/components/layout/erp-data-provider";
 import type {
   HeaderEmployeeProfile,
   OrganizationDashboard,
-} from "@/models/dashboard";
+} from "@/components/dashboard/models/dashboard";
 
 const peopleStorageKey = "aspire-erp-people-data";
 const peopleChangedEvent = "aspire-erp-people-updated";
@@ -292,11 +292,7 @@ export default function Dashboard({
                     <span className="nav-group-chevron" aria-hidden="true">⌄</span>
                   </summary>
                   <div className="sidebar-subnav" aria-label="Inword submenu">
-                    <Link className="nav-subitem" href="/incoming-from-ir" data-label="Incoming from IR">
-                      <span aria-hidden="true">↘</span>
-                      Incoming from IR
-                    </Link>
-                    <Link className="nav-subitem" href="/incoming-material" data-label="Incoming Material"><span aria-hidden="true">▣</span>Incoming Material</Link>
+                    <Link className="nav-subitem" href="/incoming-material" data-label="Incoming Material"><span aria-hidden="true">▣</span>Add Incoming Material</Link>
                   </div>
                 </details>
               ) : item.label === "Outword" ? (
@@ -308,8 +304,17 @@ export default function Dashboard({
                   </summary>
                   <div className="sidebar-subnav" aria-label="Outword submenu">
                     <Link className="nav-subitem" href="/outgoing-customer-hardware" data-label="Outgoing customer hardware"><span aria-hidden="true">↗</span>Outgoing customer hardware</Link>
-                    <Link className="nav-subitem" href="/shipment-details" data-label="Shipment details"><span aria-hidden="true">▤</span>Shipment details</Link>
-                    <Link className="nav-subitem" href="/delivery-details" data-label="Delivery details"><span aria-hidden="true">▣</span>Delivery details</Link>
+                  </div>
+                </details>
+              ) : item.label === "MIS" ? (
+                <details className="sidebar-nav-group" key={item.label}>
+                  <summary className="nav-item" data-label={item.label}>
+                    <span className="nav-icon"><WorkspaceIcon name={item.icon} /></span>
+                    {item.label}
+                    <span className="nav-group-chevron" aria-hidden="true">⌄</span>
+                  </summary>
+                  <div className="sidebar-subnav" aria-label="MIS submenu">
+                    <Link className="nav-subitem" href="/reports" data-label="Report"><span aria-hidden="true">▤</span>Report</Link>
                   </div>
                 </details>
               ) : (
