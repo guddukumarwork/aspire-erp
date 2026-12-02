@@ -1,8 +1,6 @@
 
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Image from "next/image";
-import Link from "next/link";
 import { useErpPermission, useErpUser } from "@/components/layout/erp-data-provider";
 import type { CompanyLocation } from "@/constants/company-location";
 import { isIncomingMaterial, type IncomingMaterial } from "@/features/incoming-material/models/incoming-material";
@@ -492,121 +490,6 @@ async function saveIssueMaterial(event: React.FormEvent<HTMLFormElement>) {
 
   return (
     <main className="dashboard-shell">
-      <aside className="sidebar">
-        <Link href="/" className="sidebar-brand" aria-label="Aspire ERP home">
-          <Image
-            src="/aspire-logo.png"
-            alt="Aspire Infocom Technology"
-            width={768}
-            height={768}
-            className="sidebar-logo"
-            priority
-          />
-        </Link>
-
-        <div className="workspace-switcher">
-          <span className="workspace-avatar">A</span>
-          <span className="workspace-name">
-            <b>Aspire Infocom</b>
-            <small>Enterprise workspace</small>
-          </span>
-          <span className="workspace-chevron" aria-hidden="true">⌄</span>
-        </div>
-
-        <span className="sidebar-section-label">WORKSPACE</span>
-
-        <nav className="sidebar-nav" aria-label="Main navigation">
-          <details className="sidebar-nav-group">
-            <summary className="nav-item" data-label="Master">
-              <span className="nav-icon" aria-hidden="true">▦</span>
-              Master
-              <span className="nav-group-chevron" aria-hidden="true">⌄</span>
-            </summary>
-
-            <div className="sidebar-subnav" aria-label="Master submenu">
-              <Link className="nav-subitem" href="/masters/resources">
-                <span>＋</span>Add Resource
-              </Link>
-              <Link className="nav-subitem" href="/masters/customers">
-                <span>＋</span>Add Customer
-              </Link>
-              <Link className="nav-subitem" href="/masters/parts">
-                <span>▤</span>Parts
-              </Link>
-              <Link className="nav-subitem" href="/masters/part-numbers">
-                <span>#</span>Part No.
-              </Link>
-              <Link className="nav-subitem" href="/masters/order-part-numbers">
-                <span>≡</span>Order Part No.
-              </Link>
-              <Link className="nav-subitem" href="/masters/asset-owners">
-                <span>♙</span>Asset Owner Name
-              </Link>
-              <Link className="nav-subitem" href="/masters/hardware-categories">
-                <span>▦</span>Hardware Category
-              </Link>
-              <Link className="nav-subitem" href="/masters/item-names">
-                <span>▧</span>Item Name
-              </Link>
-              <Link className="nav-subitem" href="/masters/inventory-categories">
-                <span>▦</span>Inventory Category
-              </Link>
-              <Link className="nav-subitem" href="/masters/warehouse-columns">
-                <span>▤</span>Warehouse Columns
-              </Link>
-              <Link className="nav-subitem" href="/masters/incoming-part-statuses">
-                <span>✓</span>Incoming Part Status
-              </Link>
-            </div>
-          </details>
-
-          <details className="sidebar-nav-group">
-            <summary className="nav-item" data-label="Inword">
-              <span className="nav-icon" aria-hidden="true">▤</span>
-              Inword
-              <span className="nav-group-chevron" aria-hidden="true">⌄</span>
-            </summary>
-
-            <div className="sidebar-subnav" aria-label="Inword submenu">
-              <Link className="nav-subitem" href="/incoming-material">
-                <span>▣</span>Incoming Material
-              </Link>
-            </div>
-          </details>
-
-          <details className="sidebar-nav-group" open>
-            <summary className="nav-item active" data-label="Outword" aria-current="page">
-              <span className="nav-icon" aria-hidden="true">▧</span>
-              Outword
-              <span className="nav-group-chevron" aria-hidden="true">⌄</span>
-            </summary>
-
-            <div className="sidebar-subnav" aria-label="Outword submenu">
-              <Link
-                className="nav-subitem active"
-                href="/outgoing-customer-hardware"
-                aria-current="page"
-              >
-                <span>↗</span>Outgoing customer hardware
-              </Link>
-              <Link
-                className="nav-subitem"
-                href="/outgoing-customer-hardware/download-dc"
-              >
-                <span>⇩</span>Download DC
-              </Link>
-            </div>
-          </details>
-
-          <details className="sidebar-nav-group">
-            <summary className="nav-item" data-label="MIS"><span className="nav-icon" aria-hidden="true">▥</span>MIS<span className="nav-group-chevron" aria-hidden="true">⌄</span></summary>
-            <div className="sidebar-subnav" aria-label="MIS submenu">
-              <Link className="nav-subitem" href="/reports">Report</Link>
-            </div>
-          </details>
-        </nav>
-      </aside>
-
       <section className="dashboard-main">
       <header className="topbar">
         <div className="breadcrumb">

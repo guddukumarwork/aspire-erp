@@ -1,7 +1,5 @@
 "use client";
 
-import Image from "next/image";
-import Link from "next/link";
 import { useMemo, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useErpPermission } from "@/components/layout/erp-data-provider";
 import type { PermissionModuleId } from "@/constants/module-permissions";
@@ -29,13 +27,6 @@ const sectionModules: Record<MasterSection, PermissionModuleId> = {
   customers: "customers",
   items: "master-items",
 };
-
-const navigation = [
-  { icon: "▦", label: "Master", href: "/masters" },
-  { icon: "▤", label: "Inword", href: "/dashboard#overview" },
-  { icon: "▧", label: "Outword", href: "/dashboard#overview" },
-  { icon: "▥", label: "MIS", href: "/dashboard#overview" },
-];
 
 const emptyDraft: MasterDraft = {
   name: "",
@@ -333,70 +324,6 @@ export function MastersWorkspace({ customerFocus = false }: { customerFocus?: bo
 
   return (
     <main className="dashboard-shell">
-      <aside className="sidebar">
-        <Link href="/" className="sidebar-brand" aria-label="Aspire ERP home">
-          <Image src="/aspire-logo.png" alt="Aspire Infocom Technology" width={768} height={768} className="sidebar-logo" priority />
-        </Link>
-        <div className="workspace-switcher">
-          <span className="workspace-avatar">A</span>
-          <span className="workspace-name"><b>Aspire Infocom</b><small>Enterprise workspace</small></span>
-          <span className="workspace-chevron">⌄</span>
-        </div>
-        <span className="sidebar-section-label">WORKSPACE</span>
-        <nav className="sidebar-nav" aria-label="Main navigation">
-          {navigation.map((item) => item.label === "Master" ? (
-            <details className="sidebar-nav-group" key={item.label}>
-              <summary className="nav-item active" data-label={item.label} aria-current="page">
-                <span className="nav-icon" aria-hidden="true">{item.icon}</span>
-                {item.label}
-                <span className="nav-group-chevron" aria-hidden="true">⌄</span>
-              </summary>
-              <div className="sidebar-subnav" aria-label="Master submenu">
-                <Link className="nav-subitem" href="/masters/resources" data-label="Add Resource"><span aria-hidden="true">＋</span>Add Resource</Link>
-                <Link className="nav-subitem" href="/masters/customers" data-label="Add Customer"><span aria-hidden="true">＋</span>Add Customer</Link>
-                <Link className="nav-subitem" href="/masters/parts" data-label="Parts"><span aria-hidden="true">▤</span>Parts</Link>
-                <Link className="nav-subitem" href="/masters/part-numbers" data-label="Part No."><span aria-hidden="true">#</span>Part No.</Link>
-                <Link className="nav-subitem" href="/masters/order-part-numbers" data-label="Order Part No."><span aria-hidden="true">≡</span>Order Part No.</Link>
-                <Link className="nav-subitem" href="/masters/asset-owners" data-label="Asset Owner Name"><span aria-hidden="true">♙</span>Asset Owner Name</Link>
-                <Link className="nav-subitem" href="/masters/hardware-categories" data-label="Hardware Category"><span aria-hidden="true">▦</span>Hardware Category</Link>
-                <Link className="nav-subitem" href="/masters/item-names" data-label="Item Name"><span aria-hidden="true">▧</span>Item Name</Link>
-                <Link className="nav-subitem" href="/masters/inventory-categories" data-label="Inventory Category"><span aria-hidden="true">▦</span>Inventory Category</Link>
-                <Link className="nav-subitem" href="/masters/warehouse-columns" data-label="Warehouse Columns"><span aria-hidden="true">▤</span>Warehouse Columns</Link>
-                <Link className="nav-subitem" href="/masters/incoming-part-statuses" data-label="Incoming Part Status"><span aria-hidden="true">✓</span>Incoming Part Status</Link>
-                <Link className="nav-subitem" href="/masters/item-names" data-label="Item Name"><span aria-hidden="true">▧</span>Item Name</Link>
-              </div>
-            </details>
-          ) : item.label === "Inword" ? (
-            <details className="sidebar-nav-group" key={item.label}>
-              <summary className="nav-item" data-label={item.label}>
-                <span className="nav-icon" aria-hidden="true">{item.icon}</span>
-                {item.label}
-                <span className="nav-group-chevron" aria-hidden="true">⌄</span>
-              </summary>
-              <div className="sidebar-subnav" aria-label="Inword submenu">
-                <Link className="nav-subitem" href="/incoming-material" data-label="Incoming Material"><span aria-hidden="true">▣</span>Incoming Material</Link>
-              </div>
-            </details>
-          ) : item.label === "Outword" ? (
-            <details className="sidebar-nav-group" key={item.label}>
-              <summary className="nav-item" data-label={item.label}>
-                <span className="nav-icon" aria-hidden="true">{item.icon}</span>
-                {item.label}
-                <span className="nav-group-chevron" aria-hidden="true">⌄</span>
-              </summary>
-              <div className="sidebar-subnav" aria-label="Outword submenu">
-                <Link className="nav-subitem" href="/outgoing-customer-hardware" data-label="Outgoing customer hardware"><span aria-hidden="true">↗</span>Outgoing customer hardware</Link>
-              </div>
-            </details>
-          ) : (
-            <Link className="nav-item" href={item.href} key={item.label} data-label={item.label}>
-              <span className="nav-icon" aria-hidden="true">{item.icon}</span>
-              {item.label}
-            </Link>
-          ))}
-        </nav>
-      </aside>
-
       <section className="dashboard-main">
         <header className="topbar">
           <div className="breadcrumb"><span>Workspace</span><span>/</span><b>Masters</b></div>

@@ -318,9 +318,6 @@ export default function DashboardWorkspace({
     case "incoming-part-statuses":
       page = <PartOptionsMasterPage kind="incoming-part-status" />;
       break;
-    case "incoming-from-ir":
-      page = <IncomingFromIrPage />;
-      break;
     case "incoming-material":
       page = <IncomingMaterialPage initialLocation={initialLocation} />;
       break;
@@ -332,18 +329,6 @@ export default function DashboardWorkspace({
       break;
     case "download-dc":
       page = <DeliveryChallanListPage />;
-      break;
-    case "shipment-details":
-      page = <ShipmentDetailsPage />;
-      break;
-    case "delivery-details":
-      page = <DeliveryDetailsPage />;
-      break;
-    case "accounts":
-      page = <AccountsPage />;
-      break;
-    case "people":
-      page = <PeoplePage />;
       break;
   }
   if (!canViewView(activeView, user)) {
@@ -374,19 +359,16 @@ export default function DashboardWorkspace({
               <div
                 className={`workspace-module-group${expandedGroup === group.id ? " expanded" : ""}`}
                 key={group.id}
-                onMouseEnter={() => setSubmenu({ pathname, group: group.id })}
-                onMouseLeave={() => {
-                  if (expandedGroup === group.id) setSubmenu({ pathname, group: null });
-                }}
               >
                 <button
                   className={`workspace-module-button${getGroupForView(activeView) === group.id ? " active" : ""}`}
                   type="button"
                   aria-expanded={expandedGroup === group.id}
                   aria-controls={`workspace-subnavigation-${group.id}`}
-                  onClick={() => { if (expandedGroup !== group.id) toggleGroup(group.id); }}
+                  onClick={() => toggleGroup(group.id)}
                 >
                   <span>{group.label}</span>
+                  <span className="workspace-module-chevron" aria-hidden="true">⌄</span>
                 </button>
                 {expandedGroup === group.id && (
                   <div className="workspace-subnavigation" id={`workspace-subnavigation-${group.id}`} aria-label={`${group.label} pages`}>

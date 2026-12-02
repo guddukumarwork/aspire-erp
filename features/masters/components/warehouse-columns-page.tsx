@@ -1,7 +1,5 @@
 "use client";
 
-import Image from "next/image";
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from "react";
 import { createErpObjectId, getErpValue, setErpValue } from "@/lib/utils/erp-storage";
 import { useErpPermission } from "@/components/layout/erp-data-provider";
@@ -249,34 +247,6 @@ export default function WarehouseColumnsPage() {
 
   return (
     <main className="dashboard-shell">
-      <aside className="sidebar">
-        <Link href="/" className="sidebar-brand" aria-label="Aspire ERP home">
-          <Image src="/aspire-logo.png" alt="Aspire Infocom Technology" width={768} height={768} className="sidebar-logo" priority />
-        </Link>
-        <div className="workspace-switcher"><span className="workspace-avatar">A</span><span className="workspace-name"><b>Aspire Infocom</b><small>Enterprise workspace</small></span><span className="workspace-chevron" aria-hidden="true">⌄</span></div>
-        <span className="sidebar-section-label">WORKSPACE</span>
-        <nav className="sidebar-nav" aria-label="Main navigation">
-          <details className="sidebar-nav-group" open>
-            <summary className="nav-item active" data-label="Master" aria-current="page"><span className="nav-icon" aria-hidden="true">▦</span>Master<span className="nav-group-chevron" aria-hidden="true">⌄</span></summary>
-            <div className="sidebar-subnav" aria-label="Master submenu">
-              <Link className="nav-subitem" href="/masters/resources" data-label="Add Resource"><span aria-hidden="true">＋</span>Add Resource</Link>
-              <Link className="nav-subitem" href="/masters/customers" data-label="Add Customer"><span aria-hidden="true">＋</span>Add Customer</Link>
-              <Link className="nav-subitem" href="/masters/parts" data-label="Parts"><span aria-hidden="true">▤</span>Parts</Link>
-              <Link className="nav-subitem" href="/masters/part-numbers" data-label="Part No."><span aria-hidden="true">#</span>Part No.</Link>
-              <Link className="nav-subitem" href="/masters/order-part-numbers" data-label="Order Part No."><span aria-hidden="true">≡</span>Order Part No.</Link>
-              <Link className="nav-subitem" href="/masters/asset-owners" data-label="Asset Owner Name"><span aria-hidden="true">♙</span>Asset Owner Name</Link>
-              <Link className="nav-subitem" href="/masters/hardware-categories" data-label="Hardware Category"><span aria-hidden="true">▦</span>Hardware Category</Link>
-              <Link className="nav-subitem" href="/masters/item-names" data-label="Item Name"><span aria-hidden="true">▧</span>Item Name</Link>
-              <Link className="nav-subitem" href="/masters/inventory-categories" data-label="Inventory Category"><span aria-hidden="true">▦</span>Inventory Category</Link>
-              <Link className="nav-subitem active" href="/masters/warehouse-columns" data-label="Warehouse Columns" aria-current="page"><span aria-hidden="true">▤</span>Warehouse Columns</Link>
-              <Link className="nav-subitem" href="/masters/incoming-part-statuses" data-label="Incoming Part Status"><span aria-hidden="true">✓</span>Incoming Part Status</Link>
-            </div>
-          </details>
-          <Link className="nav-item" href="/incoming-material" data-label="Inword"><span className="nav-icon" aria-hidden="true">▤</span>Inword</Link>
-          <Link className="nav-item" href="/outgoing-customer-hardware" data-label="Outword"><span className="nav-icon" aria-hidden="true">▧</span>Outword</Link>
-          <Link className="nav-item" href="/dashboard#overview" data-label="MIS"><span className="nav-icon" aria-hidden="true">▥</span>MIS</Link>
-        </nav>
-      </aside>
       <section className="dashboard-main">
         <header className="topbar"><div className="breadcrumb"><span>Workspace</span><span>/</span><span>Master</span><span>/</span><b>Warehouse Columns</b></div><div className="topbar-actions"><span className="topbar-avatar">AK</span></div></header>
         <div className="dashboard-content resources-content master-options-content">
